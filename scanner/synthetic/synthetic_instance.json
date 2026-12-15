@@ -645,6 +645,13 @@
       "name": "Example template on the current default tag",
       "script_id": 116,
       "script_type": "python3"
+    },
+    "37": {
+      "id": 37,
+      "name": "Example public template",
+      "script_id": 998,
+      "script_type": "container",
+      "public": true
     }
   },
   "dbt": [
@@ -911,6 +918,22 @@
         "username": "example_analyst"
       },
       "code_preview": "print('preview')",
+      "updated_at": "2026-08-20T16:30:00Z"
+    },
+    {
+      "id": 312,
+      "name": "Example custom script from a public template",
+      "type": "Custom",
+      "backing_script_type": "container",
+      "archived": false,
+      "hidden": false,
+      "from_template_id": 37,
+      "author": {
+        "id": 2,
+        "name": "Example Analyst",
+        "username": "example_analyst"
+      },
+      "code_preview": "import civis\nme = civis.APIClient().users.list_me()\n",
       "updated_at": "2026-08-20T16:30:00Z"
     }
   ],

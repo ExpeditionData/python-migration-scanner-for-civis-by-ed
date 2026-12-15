@@ -74,6 +74,7 @@ REASONS: tuple[Reason, ...] = (
     Reason("custom_no_template_id", ("The custom script has no template ID.",)),
     Reason("template_unreadable", ("The template could not be read.",)),
     Reason("template_backing_unreadable", ("The template's backing script could not be read.",)),
+    Reason("public_template", ("The template is public. Civis maintains its code and image",)),  # PUBLIC_TEMPLATE_NOTE
     Reason("template_backing_not_python", ("The template's backing script is not a Python, container, or dbt script.",)),
     # Workflows (scanner/inventory/workflows.py).
     Reason("workflow_saved_definition", ("The definition saved in Civis was scanned instead.",)),

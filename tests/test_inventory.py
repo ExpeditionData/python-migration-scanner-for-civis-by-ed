@@ -46,7 +46,7 @@ def test_inventoried_ids_by_type(built):
     assert ids == {
         ObjectType.PYTHON_SCRIPT: {101, 102, 105, 106, 107, 108, 109, 110, 111, 112, 114},
         ObjectType.CONTAINER_SCRIPT: {201, 202, 203, 204, 205, 206, 208, 209, 212},
-        ObjectType.CUSTOM_SCRIPT: {301, 302, 304, 306, 309, 311},  # 311 is archived, run by 601.
+        ObjectType.CUSTOM_SCRIPT: {301, 302, 304, 306, 309, 311, 312},  # 311 is archived, run by 601.
         ObjectType.DBT_SCRIPT: {231},  # 233 is saved on 9.2, a numbered tag, so it is not Python (PLAN 17.20).
         ObjectType.NOTEBOOK: {401, 403, 404, 405},
         ObjectType.SERVICE: {501, 502, 503},
@@ -235,6 +235,92 @@ def test_custom_script_fallback_to_code_preview(built):
     assert container_backed.obj.backing_script_id == 211
     assert container_backed.code["backing_docker_command"] == "python template.py"
     assert "backing_source" in item(built, 304).code
+
+
+# --- Custom scripts on public templates (docs/PLAN.md 17.20) -----------------------------------------------
+
+
+def _with_template_37(**fields) -> dict:
+    """The synthetic instance with template 37 changed (its backing script 998 is missing, so it answers 404)."""
+    data = copy.deepcopy(FakeClient.from_fixture("synthetic_instance.json").data)
+    template = data["templates"]["37"]
+    for key, value in fields.items():
+        if value is _DROP:
+            template.pop(key, None)
+        else:
+            template[key] = value
+    return data
+
+
+_DROP = object()
+
+
+def _assert_public_template_item(o):
+    from scanner.inventory.custom import PUBLIC_TEMPLATE_NOTE
+
+    assert o.object_type is ObjectType.CUSTOM_SCRIPT and o.template_id == 37
+    assert (o.impact, o.uses_default_image, o.scan_status) == (Impact.ADVISORY, False, ScanStatus.PARTIAL)
+    assert (o.docker_image_name, o.docker_image_tag, o.backing_script_id) == (None, None, None)
+    assert o.scan_note == PUBLIC_TEMPLATE_NOTE
+    assert "HTTP" not in o.scan_note and "404" not in o.scan_note and "998" not in o.scan_note
+
+
+def test_a_custom_script_on_a_public_template_with_an_unreadable_backing_script_is_advisory(built):
+    client, _ = built
+    _assert_public_template_item(obj(built, 312))
+    assert "list_me" in item(built, 312).code["code_preview"]  # The code preview is scanned instead.
+    assert [a for a, _ in client.called("templates.get_scripts")].count((37,)) == 1
+    assert [a for a, _ in client.called("scripts.get_containers")].count((998,)) == 1  # Answered 404.
+
+
+def test_a_public_template_with_a_readable_backing_script_is_classified_by_it():
+    inventory = build_inventory(FakeClient(_with_template_37(script_id=211)))  # 211: datascience-python, blank.
+    o = items_by_id(inventory)[312].obj
+    assert (o.impact, o.uses_default_image, o.backing_script_id) == (Impact.AFFECTED, True, 211)
+    assert o.scan_note is None or "public" not in o.scan_note
+
+
+@pytest.mark.parametrize("public", [False, None, "true", 1, _DROP], ids=["false", "none", "string", "one", "missing"])
+def test_a_template_that_is_not_public_keeps_impact_unknown(public):
+    inventory = build_inventory(FakeClient(_with_template_37(public=public)))
+    o = items_by_id(inventory)[312].obj
+    assert (o.impact, o.uses_default_image, o.scan_status) == (Impact.UNKNOWN, None, ScanStatus.PARTIAL)
+    assert o.scan_note.startswith("The template's backing script could not be read. ")
+    assert o.scan_note.endswith(" Scanned the code preview instead.") and "(HTTP 404)" in o.scan_note
+
+
+def test_other_public_template_paths_are_unchanged():
+    # A backing script that is not a Python, container, or dbt script: today's note and impact unknown.
+    inventory = build_inventory(FakeClient(_with_template_37(script_type="sql")))
+    o = items_by_id(inventory)[312].obj
+    assert (o.impact, o.uses_default_image) == (Impact.UNKNOWN, None)
+    assert o.scan_note.startswith("The template's backing script is not a Python, container, or dbt script.")
+    # A template that could not be read: its public field is never seen.
+    data = _with_template_37()
+    del data["templates"]["37"]
+    o = items_by_id(build_inventory(FakeClient(data)))[312].obj
+    assert (o.impact, o.uses_default_image) == (Impact.UNKNOWN, None)
+    assert o.scan_note.startswith("The template could not be read.")
+
+
+def test_an_archived_custom_script_on_a_public_template_run_by_a_workflow_is_the_same():
+    """The workflow's archived custom script goes through custom_item with the scan's one TemplateCache."""
+    data = _with_archived_jobs([(
+        "custom",
+        {"id": 313, "name": "Example archived custom on a public template", "type": "Custom",
+         "backing_script_type": "container", "archived": True, "hidden": False, "from_template_id": 37,
+         "author": ANALYST, "code_preview": "print('preview')"},
+        {"id": 313, "name": "Example archived custom on a public template", "type": "JobTypes::ContainerDocker",
+         "from_template_id": 37, "archived": True, "hidden": False},
+    )])
+    client = FakeClient(data)
+    inventory = build_inventory(client)
+    archived = items_by_id(inventory)[313].obj
+    assert archived.archived is True and archived.workflow_ids == [609]
+    _assert_public_template_item(archived)
+    _assert_public_template_item(items_by_id(inventory)[312].obj)
+    # One templates.get_scripts call for template 37, for listed 312 and archived 313.
+    assert [a for a, _ in client.called("templates.get_scripts")].count((37,)) == 1
 
 
 def test_code_is_kept_in_memory_only(built):
@@ -647,7 +733,7 @@ def test_one_inventory_line_per_listed_type_before_any_detail_call(scanner_log):
     assert inventory_lines == [
         "INVENTORY type=python_script listed=12 kept=10 outside_window=1 template_copies=1 not_python=0",
         "INVENTORY type=container_script listed=12 kept=9 outside_window=1 template_copies=2 not_python=0",
-        "INVENTORY type=custom_script listed=8 kept=6 outside_window=1 template_copies=0 not_python=1",
+        "INVENTORY type=custom_script listed=9 kept=7 outside_window=1 template_copies=0 not_python=1",
         "INVENTORY type=dbt_script listed=4 kept=3 outside_window=0 template_copies=1 not_python=0",
         "INVENTORY type=notebook listed=5 kept=4 outside_window=0 template_copies=0 not_python=1",
         "INVENTORY type=service listed=5 kept=5 outside_window=0 template_copies=0 not_python=0",
@@ -659,7 +745,7 @@ def test_one_inventory_line_per_listed_type_before_any_detail_call(scanner_log):
     last_list = max(i for i, n in enumerate(names) if n in lists)
     first_detail = min(i for i, n in enumerate(names) if n not in lists)
     assert last_list < first_detail and names.count("workflows.list") == 1
-    assert lines.index(inventory_lines[-1]) < lines.index("PROGRESS phase=inventory objects_done=0 objects_total=42")
+    assert lines.index(inventory_lines[-1]) < lines.index("PROGRESS phase=inventory objects_done=0 objects_total=43")
 
 
 def test_inventory_progress_every_50_objects_or_30_seconds(scanner_log):
@@ -671,14 +757,14 @@ def test_inventory_progress_every_50_objects_or_30_seconds(scanner_log):
         })
     build_inventory(FakeClient(data), cutoff=CUTOFF, clock=lambda: 0.0)
     progress = [line for line in scanner_log.getvalue().splitlines() if line.startswith("PROGRESS phase=inventory")]
-    assert progress == [f"PROGRESS phase=inventory objects_done={n} objects_total=162" for n in (0, 50, 100, 150, 162)]
+    assert progress == [f"PROGRESS phase=inventory objects_done={n} objects_total=163" for n in (0, 50, 100, 150, 163)]
 
     scanner_log.truncate(0)
     scanner_log.seek(0)
     ticks = iter(range(0, 100_000, 31))  # Each check of the clock is 31 seconds after the last.
     build_inventory(FakeClient.from_fixture("synthetic_instance.json"), cutoff=CUTOFF, clock=lambda: next(ticks))
     progress = [line for line in scanner_log.getvalue().splitlines() if line.startswith("PROGRESS phase=inventory")]
-    assert len(progress) == 1 + 42 + 1 and progress[-1] == "PROGRESS phase=inventory objects_done=42 objects_total=42"
+    assert len(progress) == 1 + 43 + 1 and progress[-1] == "PROGRESS phase=inventory objects_done=43 objects_total=43"
 
 
 def test_the_inventory_line_takes_counts_only():
@@ -726,7 +812,7 @@ def test_an_archived_custom_script_run_by_a_workflow_is_a_custom_script(built):
     custom = inventory.counts[ObjectType.CUSTOM_SCRIPT]
     assert custom.archived_included == 1 and inventory.counts[ObjectType.PYTHON_SCRIPT].archived_included == 1
     customs = [i for i in inventory.items if i.obj.object_type is ObjectType.CUSTOM_SCRIPT]
-    assert custom.found == len(customs) == 6  # Five listed custom scripts read, plus 311.
+    assert custom.found == len(customs) == 7  # Six listed custom scripts read, plus 311.
     # One TemplateCache for the scan: template 36 is read once, for listed 309 and archived 311.
     assert [a for a, _ in client.called("templates.get_scripts")].count((36,)) == 1
     assert [a for a, _ in client.called("scripts.get_python3")].count((116,)) == 1
@@ -736,18 +822,18 @@ def test_an_archived_custom_script_run_by_a_workflow_is_a_custom_script(built):
 def test_an_archived_custom_script_on_a_container_template_works_the_same_way():
     data = _with_archived_jobs([(
         "custom",
-        {"id": 312, "name": "Example archived custom on a container template", "type": "Custom",
+        {"id": 313, "name": "Example archived custom on a container template", "type": "Custom",
          "backing_script_type": "container", "archived": True, "hidden": False, "from_template_id": 31,
          "author": ANALYST, "code_preview": "print('preview')"},
-        {"id": 312, "name": "Example archived custom on a container template", "type": "JobTypes::ContainerDocker",
+        {"id": 313, "name": "Example archived custom on a container template", "type": "JobTypes::ContainerDocker",
          "from_template_id": 31, "archived": True, "hidden": False},
     )])
     inventory = build_inventory(FakeClient(data))
-    archived = items_by_id(inventory)[312]
+    archived = items_by_id(inventory)[313]
     assert archived.obj.object_type is ObjectType.CUSTOM_SCRIPT and archived.obj.archived is True
     assert archived.obj.workflow_ids == [609] and archived.obj.backing_script_id == 211
     assert archived.code["backing_docker_command"] == "python template.py"
-    assert inventory.counts[ObjectType.CUSTOM_SCRIPT].archived_included == 2  # 311 and 312.
+    assert inventory.counts[ObjectType.CUSTOM_SCRIPT].archived_included == 2  # 311 and 313.
     assert inventory.counts[ObjectType.CONTAINER_SCRIPT].archived_included == 0
 
 

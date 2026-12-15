@@ -156,7 +156,7 @@ def test_static_assets_are_vendored(app):
 
 def test_overview_numbers(app):
     page = text_of(app.test_client().get("/"))
-    assert "Python objects found 102" in page
+    assert "Python objects found 103" in page
     assert "Checklist progress" in page and "Most common issues" in page
     assert "Last scan: October 7, 2026" in page and "Civis run 503." in page
     assert "A scan is running." in page
@@ -240,7 +240,7 @@ def test_overview_counts_partly_scanned_objects(app):
 
 def test_scan_page_progress_and_history(app):
     page = text_of(app.test_client().get("/scan"))
-    assert "Scanning code and logs: 40 of 102 Python objects" in page
+    assert "Scanning code and logs: 40 of 103 Python objects" in page
     assert "1. Inventory" in page and "2. Code and log scan" in page and "3. Save results" in page
     for status in ("In progress", "Completed", "Failed"):
         assert status in page
@@ -252,14 +252,14 @@ def test_scan_status_api(app):
     response = app.test_client().get("/api/scan-status")
     data = response.get_json()
     assert response.mimetype == "application/json"
-    assert data["state"] == "running" and data["percent"] == 39 and data["can_start"] is False
+    assert data["state"] == "running" and data["percent"] == 38 and data["can_start"] is False
     assert [s["state"] for s in data["steps"]] == ["Done", "Running", "Waiting"]
 
 
 def test_inventory_filters_reasons_and_workflows(app):
     client = app.test_client()
     everything = text_of(client.get("/inventory"))
-    assert "Showing 1 to 50 of 102 objects" in everything
+    assert "Showing 1 to 50 of 103 objects" in everything
     partial = text_of(client.get("/inventory?status=partial"))
     assert "Scanned the code preview instead." in partial
     # The preview uses the normal setup, with no GitHub token.
@@ -274,8 +274,8 @@ def test_inventory_filters_reasons_and_workflows(app):
     assert "Example nightly pipeline" in run_by
     assert "No objects match" in text_of(client.get("/inventory?q=zzzz-no-match"))
     page_two = text_of(client.get("/inventory?page=2"))
-    assert "Showing 51 to 100 of 102 objects" in page_two
-    assert "Showing 101 to 102 of 102 objects" in text_of(client.get("/inventory?page=3"))
+    assert "Showing 51 to 100 of 103 objects" in page_two
+    assert "Showing 101 to 103 of 103 objects" in text_of(client.get("/inventory?page=3"))
 
 
 def test_findings_filters_show_location_never_code(app):
@@ -1196,6 +1196,29 @@ def test_inventory_and_findings_show_templates_and_the_sentence(app):
     assert re.search(r"\d+ templates?, used by \d+ custom scripts?, (has|have) findings\. See findings", overview)
 
 
+def test_a_custom_script_on_a_public_template_is_advisory_and_partly_scanned(app):
+    """Synthetic custom script 312 on public template 37, whose backing script answers 404 (docs/PLAN.md 17.20)."""
+    client = app.test_client()
+    name = "Example custom script from a public template"
+    note = ("The template is public. Civis maintains its code and image, which are not available to customers. "
+            "Scanned the code preview instead.")
+    # Inventory: not on the default image (custom or pinned, not unknown), partly scanned, template 37.
+    custom = text_of(client.get("/inventory?type=custom_script&template=37&image=custom&status=partial"))
+    assert name in custom and "Template 37, backing script not known" in custom and note in custom
+    assert name not in text_of(client.get("/inventory?type=custom_script&template=37&image=unknown"))
+    assert name not in text_of(client.get("/inventory?type=custom_script&template=37&image=default"))
+    # Findings: Advisory, not Affected or Image unknown.
+    assert name in text_of(client.get("/findings?status=all&template=37&impact=advisory"))
+    for impact in ("affected", "unknown"):
+        assert name not in text_of(client.get(f"/findings?status=all&template=37&impact={impact}"))
+    # The support summary for the newest finished scan counts it under its own reason.
+    body = client.get("/setup/summary").get_data(as_text=True)
+    summary = html.unescape(body[body.index(">", body.index("<textarea")) + 1: body.index("</textarea>")])
+    assert "    custom_script public_template: 1\n" in summary
+    partly = summary[summary.index("  partly_scanned_reasons:"): summary.index("  not_scanned_reasons:")]
+    assert "    custom_script template_backing_unreadable: 1\n" in partly  # 302, on template 32 (not public).
+
+
 def test_a_hostile_template_filter_is_escaped_and_matches_nothing(app):
     client = app.test_client()
     hostile = '"><script>alert(1)</script>'
@@ -1615,7 +1638,7 @@ def test_the_progress_card_says_resuming_with_the_scans_label(preview, monkeypat
     monkeypatch.delenv("FLASK_DEBUG", raising=False)
     client = make_app(preview).test_client()
     body = client.get("/scan").get_data(as_text=True)
-    headline = "Resuming Civis run 504. Scanning code and logs: 40 of 102 Python objects"
+    headline = "Resuming Civis run 504. Scanning code and logs: 40 of 103 Python objects"
     assert f'data-field="headline">{headline}</div>' in body
     assert client.get("/api/scan-status").get_json()["headline"] == headline
     assert "Civis run 504. Started" in text_of(client.get("/scan"))  # The subtitle keeps the scan's label.

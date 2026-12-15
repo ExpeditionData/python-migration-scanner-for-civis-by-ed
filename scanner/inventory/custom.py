@@ -6,6 +6,14 @@ or get_dbt. Custom scripts have no image fields; they run on their backing
 script's image. If the backing script is unreadable, the custom script's
 code_preview is scanned instead (decision 5) and the impact is "unknown".
 
+Public templates (docs/PLAN.md 17.20): Civis maintains their code and images,
+which are not available to customers, and Civis Support said in December 2026
+that they do not use datascience-python or civis-jupyter-python3. Their backing
+scripts answer HTTP 404 to customer users. When the template's ``public`` field
+is True and its backing script could not be read, the custom script is
+Advisory, not on the default image, partial, with PUBLIC_TEMPLATE_NOTE. A public
+template whose backing script is readable is classified by its backing script.
+
 dbt templates: Civis runs dbt inside a Python container, so a dbt-backed custom
 script is inventoried like a container script when its backing script runs on
 a Civis default Python image. Otherwise it is counted as not Python. The dbt
@@ -36,13 +44,22 @@ DBT_BACKING_TYPES = {"dbt"}
 
 _NOT_PYTHON = object()  # Returned by custom_item for scripts that cannot run Python.
 
+# The start of the note when a template's backing script could not be read (the HTTP status follows).
+BACKING_UNREADABLE = "The template's backing script could not be read."
+# A fixed note with no HTTP status and no text from Civis, so these objects count only under the support summary's
+# public_template reason (common/coverage_reasons.py).
+PUBLIC_TEMPLATE_NOTE = ("The template is public. Civis maintains its code and image, which are not available to "
+                        "customers. Scanned the code preview instead.")
+
 
 class TemplateCache:
-    """Many custom scripts share a template, so each template is read once."""
+    """Many custom scripts share a template, so each template is read once. The template's ``public`` field
+    (templates.get_scripts, a boolean) is kept with the cached result; it costs no extra call."""
 
     def __init__(self, ctx: InventoryContext):
         self.ctx = ctx
         self._cache: dict[int, tuple[str | None, Any, str | None]] = {}
+        self._public: dict[int, bool] = {}
 
     def backing(self, template_id: int) -> tuple[str | None, Any, str | None]:
         """Returns (backing script type, backing script detail, reason it could not be read)."""
@@ -50,11 +67,18 @@ class TemplateCache:
             self._cache[template_id] = self._load(template_id)
         return self._cache[template_id]
 
+    def is_public(self, template_id: int) -> bool:
+        """True only when the template was read and its ``public`` field is True. A missing field, None, or any
+        other value (such as the string "true") is not public."""
+        self.backing(template_id)
+        return self._public.get(template_id, False)
+
     def _load(self, template_id: int) -> tuple[str | None, Any, str | None]:
         client = self.ctx.client
         template, reason = self.ctx.fetch(client.templates.get_scripts, template_id)
         if template is None:
             return None, None, f"The template could not be read. {reason}"
+        self._public[template_id] = field_of(template, "public") is True
         script_id = field_of(template, "script_id")
         script_type = (field_of(template, "script_type") or "").lower()
         if "python" in script_type:
@@ -67,7 +91,7 @@ class TemplateCache:
             return script_type, None, "The template's backing script is not a Python, container, or dbt script."
         detail, reason = self.ctx.fetch(method, script_id)
         if detail is None:
-            return script_type, None, f"The template's backing script could not be read. {reason}"
+            return script_type, None, f"{BACKING_UNREADABLE} {reason}"
         return script_type, detail, None
 
 
@@ -110,6 +134,15 @@ def custom_item(ctx: InventoryContext, row: Any, templates: TemplateCache | None
     backing_type, backing = None, None
     if obj.template_id is not None:
         backing_type, backing, problem = templates.backing(obj.template_id)
+    if backing is None and obj.template_id is not None and templates.is_public(obj.template_id) \
+            and problem.startswith(BACKING_UNREADABLE):
+        obj.docker_image_name = None
+        obj.docker_image_tag = None
+        obj.uses_default_image = False
+        obj.impact = Impact.ADVISORY
+        obj.scan_status = ScanStatus.PARTIAL
+        obj.scan_note = PUBLIC_TEMPLATE_NOTE
+        return item
     if backing is None:
         obj.uses_default_image = None
         obj.impact = Impact.UNKNOWN

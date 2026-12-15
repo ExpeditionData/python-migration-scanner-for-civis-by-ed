@@ -28,7 +28,7 @@ from scanner.synthetic import FIXTURES, FakeClient
 NOW = datetime(2026, 10, 13, 12, 0, tzinfo=timezone.utc)
 SHARED_ID = 101  # Python script 101 and a made-up notebook 101.
 ARCHIVED_JOB_ID = 105  # Archived Python job 105 (run by workflow 601) and a made-up notebook 105.
-DRY_RUN_OBJECTS = 38  # Objects in a dry run of the unchanged synthetic instance.
+DRY_RUN_OBJECTS = 39  # Objects in a dry run of the unchanged synthetic instance.
 
 
 def _notebook_like_401(data: dict, object_id: int) -> None:

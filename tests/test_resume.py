@@ -30,7 +30,7 @@ from scanner.synthetic import FIXTURES, FakeClient
 NOW = datetime(2026, 11, 13, 12, 0, tzinfo=timezone.utc)
 JOB = 9100
 MARK = "zqmark"  # Made-up text in Civis answers; it must never reach the log.
-DRY_RUN_OBJECTS = 38  # tests/test_output_and_runs.py
+DRY_RUN_OBJECTS = 39  # tests/test_output_and_runs.py
 
 
 # --- The decision, with made-up rows ------------------------------------------------------------

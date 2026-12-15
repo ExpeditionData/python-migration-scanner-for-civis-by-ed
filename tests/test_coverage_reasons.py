@@ -244,7 +244,19 @@ def _custom_notes():
         notes.append((note_for(template=exc), ["template_unreadable", label]))
         notes.append((note_for(template={"script_id": 9, "script_type": "containers"}, backing=exc),
                       ["template_backing_unreadable", label]))
+        # A public template whose backing script could not be read: the fixed note only, no status (PLAN 17.20).
+        notes.append((note_for(template={"script_id": 9, "script_type": "containers", "public": True}, backing=exc),
+                      ["public_template"]))
     return notes
+
+
+def test_the_public_template_note_maps_to_public_template_only():
+    from scanner.inventory.custom import PUBLIC_TEMPLATE_NOTE
+
+    assert reasons_for(PUBLIC_TEMPLATE_NOTE) == ["public_template"]
+    assert "HTTP" not in PUBLIC_TEMPLATE_NOTE and not any(ch.isdigit() for ch in PUBLIC_TEMPLATE_NOTE)
+    labels = [reason.label for reason in REASONS]
+    assert labels.index("public_template") == labels.index("template_backing_unreadable") + 1
 
 
 def _workflow_notes():
