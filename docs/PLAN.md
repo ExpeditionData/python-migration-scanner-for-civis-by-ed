@@ -2049,6 +2049,7 @@ Rob read the four Civis web interface labels the README marked "(label to confir
 | 17.20.20 | **TESTING.md.** A new last section, "Checks for v0.1.2 (December 15, 2026, on v0.1.1)", records both checks as PASS, with no counts, IDs, or names. | Decided by Rob on December 10 and 15, 2026 |
 | 17.20.21 | **README "Affected and Advisory"** states the blank or `latest` rule, Civis Support's December 2026 answers, the help article "Public Civis Docker Images", and that a blank tag counts as Affected because Docker reads it as `latest`. **README "Custom scripts and templates"** says what happens on a public template and on one that is not public. | Decided by Rob on December 10 and 15, 2026 |
 | 17.20.22 | **Version.** `common/version.py` `__version__` is `0.1.2`. A scan stopped on 0.1.1 is not resumed by 0.1.2 (the version check in `common/resume.decide`). | Decided by Rob on December 10 and 15, 2026 |
+| 17.20.23 | **Release.** `v0.1.2` releases the code of `v0.1.2-rc1` (96092d4) with release docs only. On December 15, 2026, update mode moved the kept install to `v0.1.2-rc1` and changed only the scanner job's `repo_ref` and the Service's `git_repo_ref`. One scan on `v0.1.2-rc1` succeeded (TESTING.md "v0.1.2-rc1 on the kept install (December 15, 2026)"). No setting, parameter, environment variable, or table changed, and `install/` is unchanged since `v0.1.0`. | Decided by Rob on December 15, 2026 |
 
 #### Dry run
 

@@ -989,3 +989,19 @@ fail only.
    Report**, and watch a running scan. PASS: Publish worked and started the
    deployment, the report's sharing was changed, live progress kept updating
    for 15 minutes with no reload, and Findings loaded after that.
+
+## v0.1.2-rc1 on the kept install (December 15, 2026)
+
+The kept install moved from `v0.1.1` to `v0.1.2-rc1` with update mode, then
+ran one scan (docs/PLAN.md 17.20.23). Pass or fail only.
+
+1. **Update.** Signed in as the Robot user, run the install script from the
+   `v0.1.2-rc1` tag with `MODE` "check", then "update". PASS: every `CHECK`
+   and `RESULT` line said `pass`, the update changed only the scanner job's
+   `repo_ref` and the Service's `git_repo_ref`, `other_fields_changed` said
+   `none`, and afterward Setup lines 1 to 5 and 8 to 10 passed, with lines 6
+   and 7 at review, as before the update.
+2. **Scan.** Open the app through the Service's report and click **Run
+   scan**. PASS: the scan succeeded as a new scan, not a resume, the support
+   summary showed `tool_version: v0.1.2-rc1`, and Findings' "How to read this
+   page" showed the blank or "latest" rule.
