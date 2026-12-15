@@ -1,5 +1,9 @@
 """Shared inventory helpers: field access, image classification, owners, errors.
 
+An object counts as on a Civis default image only when the image is a known
+Civis default image and its tag is blank or "latest" (decision 1.4, restored
+in docs/PLAN.md 17.20). Every numbered tag is Advisory.
+
 Code text read during inventory (script source, container commands, template
 code previews, workflow definitions) is kept only in ``InventoryItem.code``,
 which lives in memory for the length of the run and is never written out.
@@ -14,7 +18,6 @@ from datetime import datetime, timezone
 from typing import Any, Callable
 
 from common.models import CivisObject, CoverageCounts, CoverageItem, Impact, ObjectType, ScanStatus, list_failed_note
-from common.release import default_tag_forms, is_newer_minor
 from common.urls import object_url
 
 DATASCIENCE_IMAGE = "civisanalytics/datascience-python"
@@ -70,17 +73,15 @@ def normalize_image(name: str | None, tag: str | None) -> tuple[str | None, str 
 
 
 def is_default_tag(image: str | None, tag: str | None) -> bool:
-    """True when ``tag`` follows Civis's default for ``image``: blank, "latest", a tag Civis has saved as its
-    default on new objects, that tag's major part (common/release.default_tag_forms), or a newer minor tag in the
-    same major (common/release.is_newer_minor; docs/PLAN.md 17.8 and 17.15).
+    """True when ``tag`` follows Civis's default image: None, blank after stripping, or "latest" (decision 1.4,
+    restored in docs/PLAN.md 17.20).
 
-    Civis writes its current minor tag itself on an object made with no tag, and a major tag follows Civis's
-    newest image in that family, so both can move with Civis's default. A newer minor tag (9.3) counts because
-    Civis may have moved its default to it since this release. A patch tag (9.1.1) or an older minor tag (9.0)
-    still names a fixed image, so it counts as pinned. The tag is checked for its own image only."""
-    if tag is None or tag.strip() in ("", "latest"):
-        return True
-    return tag.strip() in default_tag_forms(image) or is_newer_minor(image, tag)
+    Every numbered tag, a major (9), minor (9.2), or patch (9.2.0) tag, is pinned. Civis Support confirmed in
+    December 2026 that an object made with no tag gets the newest tag available at creation and keeps it, and that
+    objects saved on 9.1, 9.2, 5.1, or 5.2 keep their image after February. Civis's image policy starts a new
+    major version for a change such as a new Python version, so a major tag stays too. ``image`` is not used: the
+    caller checks that the image is a known Civis default image."""
+    return tag is None or tag.strip() in ("", "latest")
 
 
 @dataclass(frozen=True)
@@ -94,14 +95,12 @@ class ImageClass:
 def classify_image(object_type: ObjectType, name: str | None, tag: str | None) -> ImageClass:
     """Apply the approved default-image rule.
 
-    A known Civis default image with a blank tag, "latest", a tag Civis has
-    saved as that image's default on new objects, that tag's major part, or a
-    newer minor tag in the same major counts as the default image
-    (is_default_tag; decision 1.4, changed in docs/PLAN.md 17.8 and 17.15). A
-    newer minor tag counts because Civis may have moved its default to it since
-    this release; a patch tag or an older minor tag still names a fixed image.
-    For Services, only the Streamlit image counts (decision 12), and it has no
-    known tag, so only blank or "latest".
+    A known Civis default image with a blank or "latest" tag counts as the
+    default image (is_default_tag; decision 1.4, restored in docs/PLAN.md
+    17.20). Every numbered tag, including a major tag such as 9 or 5, is
+    Advisory. A tag on an image that is not a known Civis default image
+    changes nothing. For Services, only the Streamlit image counts
+    (decision 12), with the same blank or "latest" rule.
     """
     name, tag = normalize_image(name, tag)
     effective = name or IMPLIED_IMAGE.get(object_type)

@@ -47,7 +47,7 @@ def test_inventoried_ids_by_type(built):
         ObjectType.PYTHON_SCRIPT: {101, 102, 105, 106, 107, 108, 109, 110, 111, 112, 114},
         ObjectType.CONTAINER_SCRIPT: {201, 202, 203, 204, 205, 206, 208, 209, 212},
         ObjectType.CUSTOM_SCRIPT: {301, 302, 304, 306, 309, 311},  # 311 is archived, run by 601.
-        ObjectType.DBT_SCRIPT: {231, 233},  # 233 is saved on the current default tag (docs/PLAN.md 17.8).
+        ObjectType.DBT_SCRIPT: {231},  # 233 is saved on 9.2, a numbered tag, so it is not Python (PLAN 17.20).
         ObjectType.NOTEBOOK: {401, 403, 404, 405},
         ObjectType.SERVICE: {501, 502, 503},
         ObjectType.WORKFLOW: {601, 603, 605, 606},
@@ -64,7 +64,7 @@ def test_counts_cover_archived_and_non_python(built):
     assert c[ObjectType.NOTEBOOK].not_python == {"r": 1}
     assert c[ObjectType.SERVICE].not_python == {"r": 2}
     assert c[ObjectType.PYTHON_SCRIPT].not_python == {}
-    assert c[ObjectType.DBT_SCRIPT].not_python == {"dbt": 1}  # The pinned dbt script.
+    assert c[ObjectType.DBT_SCRIPT].not_python == {"dbt": 2}  # The pinned dbt script and 233 on 9.2.
     assert c[ObjectType.WORKFLOW].found == 5
 
 
@@ -351,9 +351,10 @@ def test_normalize_image(name, tag, expected):
 
 def test_classify_image_rules():
     assert classify_image(ObjectType.CONTAINER_SCRIPT, None, None).uses_default_image is True
-    # The major tag of the current default tag counts as the default image (docs/PLAN.md 17.8;
+    # Only a blank or "latest" tag counts as the default image; a major tag is Advisory (docs/PLAN.md 17.20;
     # tests/test_default_tags.py has the full rule).
-    assert classify_image(ObjectType.CONTAINER_SCRIPT, "civisanalytics/datascience-python", "9").uses_default_image is True
+    assert classify_image(ObjectType.CONTAINER_SCRIPT, "civisanalytics/datascience-python", "latest").uses_default_image is True
+    assert classify_image(ObjectType.CONTAINER_SCRIPT, "civisanalytics/datascience-python", "9").uses_default_image is False
     assert classify_image(ObjectType.CONTAINER_SCRIPT, "civisanalytics/datascience-python", "8").uses_default_image is False
     assert classify_image(ObjectType.SERVICE, "civisanalytics/civis-services-flask", "latest").impact is Impact.ADVISORY
     assert classify_image(ObjectType.SERVICE, None, None).name == "civisanalytics/civis-services-shiny"
@@ -721,7 +722,7 @@ def test_an_archived_custom_script_run_by_a_workflow_is_a_custom_script(built):
     assert archived.obj.archived is True and archived.obj.workflow_ids == [601]
     assert (archived.obj.template_id, archived.obj.backing_script_id) == (36, 116)
     assert "list_me" in archived.code["backing_source"]  # The template's backing script, read the same way.
-    assert (archived.obj.impact, archived.obj.uses_default_image) == (Impact.AFFECTED, True)  # Backing on 9.1.
+    assert (archived.obj.impact, archived.obj.uses_default_image) == (Impact.ADVISORY, False)  # Backing on 9.1.
     custom = inventory.counts[ObjectType.CUSTOM_SCRIPT]
     assert custom.archived_included == 1 and inventory.counts[ObjectType.PYTHON_SCRIPT].archived_included == 1
     customs = [i for i in inventory.items if i.obj.object_type is ObjectType.CUSTOM_SCRIPT]

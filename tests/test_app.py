@@ -156,10 +156,12 @@ def test_static_assets_are_vendored(app):
 
 def test_overview_numbers(app):
     page = text_of(app.test_client().get("/"))
-    assert "Python objects found 103" in page
+    assert "Python objects found 102" in page
     assert "Checklist progress" in page and "Most common issues" in page
     assert "Last scan: October 7, 2026" in page and "Civis run 503." in page
     assert "A scan is running." in page
+    # Only a blank or "latest" tag counts as the default image (docs/PLAN.md 17.20).
+    assert 'Have findings and follow Civis\'s default image (blank or "latest" tag)' in page
 
 
 LIST_FAILED_TEXT = ("Custom scripts: Civis stopped returning the list of custom scripts after 150 rows (HTTP 503). "
@@ -238,7 +240,7 @@ def test_overview_counts_partly_scanned_objects(app):
 
 def test_scan_page_progress_and_history(app):
     page = text_of(app.test_client().get("/scan"))
-    assert "Scanning code and logs: 40 of 103 Python objects" in page
+    assert "Scanning code and logs: 40 of 102 Python objects" in page
     assert "1. Inventory" in page and "2. Code and log scan" in page and "3. Save results" in page
     for status in ("In progress", "Completed", "Failed"):
         assert status in page
@@ -250,14 +252,14 @@ def test_scan_status_api(app):
     response = app.test_client().get("/api/scan-status")
     data = response.get_json()
     assert response.mimetype == "application/json"
-    assert data["state"] == "running" and data["percent"] == 38 and data["can_start"] is False
+    assert data["state"] == "running" and data["percent"] == 39 and data["can_start"] is False
     assert [s["state"] for s in data["steps"]] == ["Done", "Running", "Waiting"]
 
 
 def test_inventory_filters_reasons_and_workflows(app):
     client = app.test_client()
     everything = text_of(client.get("/inventory"))
-    assert "Showing 1 to 50 of 103 objects" in everything
+    assert "Showing 1 to 50 of 102 objects" in everything
     partial = text_of(client.get("/inventory?status=partial"))
     assert "Scanned the code preview instead." in partial
     # The preview uses the normal setup, with no GitHub token.
@@ -272,8 +274,8 @@ def test_inventory_filters_reasons_and_workflows(app):
     assert "Example nightly pipeline" in run_by
     assert "No objects match" in text_of(client.get("/inventory?q=zzzz-no-match"))
     page_two = text_of(client.get("/inventory?page=2"))
-    assert "Showing 51 to 100 of 103 objects" in page_two
-    assert "Showing 101 to 103 of 103 objects" in text_of(client.get("/inventory?page=3"))
+    assert "Showing 51 to 100 of 102 objects" in page_two
+    assert "Showing 101 to 102 of 102 objects" in text_of(client.get("/inventory?page=3"))
 
 
 def test_findings_filters_show_location_never_code(app):
@@ -1264,36 +1266,28 @@ def test_findings_explains_how_to_read_the_page(app):
         assert f"<h2>{heading}</h2>" in section
     for words in ("Affected in February:", "Advisory:", "Image unknown:", "High:", "Medium:", "Low:"):
         assert words in text
-    # The tag values come from common/release.CURRENT_DEFAULT_TAGS.
-    assert ('An object counts as on a Civis default image when its image tag is blank, "latest", a tag Civis has '
-            "saved as its default on new objects, that tag's major part, or a newer minor tag in the same major: "
-            "datascience-python 9.1, 9.2, or 9; civis-jupyter-python3 5.1, 5.2, or 5. Civis saves its current default "
-            "tag on new objects that do not choose one, so those objects count as Affected. A newer minor tag such as "
-            "9.3 counts too, because Civis may have moved its default to it since this release. Civis has not said "
-            "whether objects saved on these tags move to the new image in February. A patch tag such as 9.1.1, or an "
-            "older minor tag, names a fixed image, so it counts as Advisory. A Streamlit Service counts only with a "
-            'blank or "latest" tag.') in text
+    # Fixed text: only a blank or "latest" tag counts as the default image (docs/PLAN.md 17.20).
+    assert ("Affected in February: the object follows Civis's default image (a blank or \"latest\" tag), so the "
+            "February 2027 update (Python 3.15 and civis-python v3) is expected to reach it.") in text
+    assert ("Advisory: the object runs on a numbered, pinned, or custom image, or is made from a public template, "
+            "whose code and image Civis maintains. The finding matters when that image or its packages are updated, "
+            "not in February.") in text
+    assert ("Image unknown: the scan could not tell which image the object runs on, for example when it could not "
+            "read the backing script of a template that is not public. Check these by hand.") in text
+    assert ('An object counts as on a Civis default image only when its image tag is blank or "latest". Civis saves '
+            "the newest tag, such as 9.2, on an object made with no tag, and Civis Support confirmed in December 2026 "
+            "that objects saved on 9.1, 9.2, 5.1, 5.2, or a patch tag keep their image after February. A major tag, "
+            "such as 9 or 5, also counts as Advisory, because Civis's published image policy starts a new major "
+            "version for a change such as a new Python version. A Streamlit Service counts the same way.") in text
+    assert "checked only on objects on a Civis default image." in text
     assert "Set it to All to see rows marked Fixed or Ignored." in text
     # Writing style: no em or en dashes, no inline styles or scripts.
     assert "—" not in section and "–" not in section and "style=" not in section and "<script" not in section
 
 
-def test_the_help_reads_the_tags_from_common_release(preview, monkeypatch):
-    from common import release
-
-    monkeypatch.delenv("FLASK_DEBUG", raising=False)
-    monkeypatch.setattr(release, "CURRENT_DEFAULT_TAGS",
-                        {"civisanalytics/datascience-python": ("10.2",), "civisanalytics/civis-jupyter-python3": ("6.0",)})
-    text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", _help(make_app(preview).test_client().get("/findings")
-                                                             .get_data(as_text=True))))
-    assert "datascience-python 10.2 or 10; civis-jupyter-python3 6.0 or 6." in text
-    assert "A newer minor tag such as 10.3" in text
-    assert "A patch tag such as 10.2.1" in text and "9.1" not in text
-
-
 def test_the_help_holds_no_civis_values(app):
-    """The section is fixed text plus the tags from common/release.py: no object, user, or rule value from Civis
-    or the results, so nothing in it is escaped."""
+    """The section is fixed text: no object, user, or rule value from Civis or the results, so nothing in it is
+    escaped."""
     body = app.test_client().get("/findings?status=all").get_data(as_text=True)
     section = _help(body)
     assert "&lt;" not in section and "&amp;" not in section and "&#" not in section
@@ -1621,7 +1615,7 @@ def test_the_progress_card_says_resuming_with_the_scans_label(preview, monkeypat
     monkeypatch.delenv("FLASK_DEBUG", raising=False)
     client = make_app(preview).test_client()
     body = client.get("/scan").get_data(as_text=True)
-    headline = "Resuming Civis run 504. Scanning code and logs: 40 of 103 Python objects"
+    headline = "Resuming Civis run 504. Scanning code and logs: 40 of 102 Python objects"
     assert f'data-field="headline">{headline}</div>' in body
     assert client.get("/api/scan-status").get_json()["headline"] == headline
     assert "Civis run 504. Started" in text_of(client.get("/scan"))  # The subtitle keeps the scan's label.
