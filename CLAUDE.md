@@ -284,7 +284,12 @@ The approved design is in [docs/PLAN.md](docs/PLAN.md) (approved October 9,
   is 0.1.1; its first build, `v0.1.1-rc1`, passed its live checks on the kept
   install, and `v0.1.1` releases the same code with one README addition on
   custom scripts whose template's backing script the scanning user cannot read
-  (docs/PLAN.md 17.19.52 and 17.19.53).
+  (docs/PLAN.md 17.19.52 and 17.19.53). v0.1.2 (docs/PLAN.md 17.20) counts
+  only a blank or "latest" tag as the Civis default image (Civis Support,
+  December 2026), marks custom scripts on public templates whose backing
+  script cannot be read as Advisory, and documents starting a scan with
+  **Run** on the scanner job's page and opening the app through the
+  Service's report; `__version__` is 0.1.2; it is not tagged yet.
 - **App flow.** `app/__init__.create_app` -> `app/services.py` (Civis or local
   data layer, job settings cache) -> `app/pages.py` routes -> `app/views.py`
   (pure shaping) -> `app/templates/`. **Objects by type and ID (docs/PLAN.md
@@ -393,8 +398,8 @@ The approved design is in [docs/PLAN.md](docs/PLAN.md) (approved October 9,
   an entry at most 30 minutes old for a remembered page other than the
   Overview, a relative path under the app's root (no scheme, no leading
   "//", no backslash, no whitespace or control characters), gets
-  `location.replace`; otherwise the Overview stays and saves itself. Findings has a closed "How to read this page" section whose tag
-  values come from `common/release.py` (`views.default_tag_help`). `app/job_settings.py` parses the
+  `location.replace`; otherwise the Overview stays and saves itself. Findings has a closed "How to read this page" section
+  with fixed text (blank or "latest" is the default image; docs/PLAN.md 17.20). `app/job_settings.py` parses the
   job's parameters, `app/setup.py` gathers and evaluates the Setup checks,
   `app/summary.py` builds the support summary (its `partly_scanned_reasons`
   and `not_scanned_reasons` sections, right after `objects_by_type`, count
@@ -403,8 +408,7 @@ The approved design is in [docs/PLAN.md](docs/PLAN.md) (approved October 9,
   fixed fragments of the scanner's note texts; "pending" counts as not
   scanned, an object with two reasons counts under both, and no note text is
   shown; docs/PLAN.md 17.19, Part D), and `common/release.py` holds
-  what the README sets (pinned images read from the requirements files) and
-  the current default image tags (`CURRENT_DEFAULT_TAGS`).
+  what the README sets (pinned images read from the requirements files).
   Styles in `app/static/css/app.css`, scripts in `app/static/js/`, fonts in
   `app/static/fonts/`, the logo in `app/static/img/`.
 - **Look.** Expedition Data's style: navy `--primary` (#26304F) for headings,
@@ -545,28 +549,30 @@ The approved design is in [docs/PLAN.md](docs/PLAN.md) (approved October 9,
   phase=inventory` every 50 objects or 30 seconds during the detail calls;
   the FATAL step for detail calls is `inventory_details`. Every script ID
   listed is known to workflow references, so no `jobs.get` for it.
-- **Default-image rule (docs/PLAN.md 1.4, 17.8, and 17.15).** `classify_image`
+- **Default-image rule (docs/PLAN.md 1.4 and 17.20).** `classify_image`
   in `scanner/inventory/base.py` (every object type goes through it) counts
-  a known Civis default image as the default when its tag is blank,
-  "latest", a listed tag for that image, a listed tag's major part, or a
-  newer minor tag in a listed major (`is_default_tag(image, tag)`). The
-  listed tags are in `common/release.CURRENT_DEFAULT_TAGS`, a tuple per
-  image, oldest first: `datascience-python` `9.1` and `9.2` and
-  `civis-jupyter-python3` `5.1` and `5.2`, the tags Civis saved on new
-  objects made with no tag in the live test (`5.2` is listed from its
-  release, before it was seen live). A tag stays listed after Civis moves
-  on; add the newest tag there when Civis changes its default images.
-  `default_tag_forms` gives the listed tags, then their majors (derived,
-  never stored). `common/release.is_newer_minor` counts a two-part tag
-  (`9.3`, `9.10`) whose major is listed and whose minor is above the
-  largest listed minor in that major, because Civis may have moved its
-  default to it since the release. A patch tag (`9.1.1`, `9.3.0`), an older
-  minor tag, or a newer major (`10.0`) is pinned. Streamlit has no known
-  tag, so Services keep blank or "latest". dbt scripts are checked as
-  datascience-python tags. An archived job that an active workflow runs is
+  a known Civis default image as the default only when its tag is None,
+  blank, or "latest" (`is_default_tag(image, tag)`). Every numbered tag
+  (major, minor, or patch, such as `9`, `9.2`, or `9.2.0`) is Advisory:
+  Civis Support confirmed in December 2026 that an object made with no tag
+  keeps the newest tag it got at creation, and that objects on `9.1`, `9.2`,
+  `5.1`, `5.2`, or a patch tag keep their image after February. There is no
+  list of tags, so nothing changes when Civis changes its default images.
+  Services count only on Streamlit, with the same rule. dbt scripts are
+  checked as datascience-python tags, so a dbt script on a numbered tag is
+  not Python (rule 13.5). An archived job that an active workflow runs is
   a custom script when its `jobs.get` response has `from_template_id`
   (checked before the type words), and is built with `custom_item` and the
   scan's one `TemplateCache`.
+- **Public templates (docs/PLAN.md 17.20).** `TemplateCache` keeps each
+  template's `public` field from `templates.get_scripts` (no extra call;
+  public only when it `is True`). When a template is public and its backing
+  script could not be read (Civis answers 404 to customer users), the
+  custom script is Advisory, not on the default image, with no image,
+  partial, and the fixed note `custom.PUBLIC_TEMPLATE_NOTE`, which the
+  support summary counts as `public_template`. Every other template path is
+  unchanged: a template that is not public with an unreadable backing
+  script is still impact unknown.
 - **Live test.** TESTING.md is the record of the first live test and the
   retest, both done. Records are pass or fail and aggregate counts only.
 
@@ -882,13 +888,22 @@ Run the full suite on both Python versions before every commit:
   checks the script tag on every page, its paths under an app root other
   than "/", and the unchanged CSP.
 - `tests/test_default_tags.py` covers the default-image rule for every
-  object type (each listed tag, the major tag, newer minor tags, patch and
-  older tags, a newer major, look-alike tags, tags on the wrong image,
-  spaces, a tag inside the image name), `default_tag_forms` and
-  `is_newer_minor`, a monkeypatched tag list, the `default_image_only` rule
-  (including a container on `9.2` with a pinned `pip install`, the retest's
-  case), the synthetic objects saved on listed tags (116, 233, and 404 on
-  `9.2` and `5.2`), the preview, and that the README states the same tags.
+  object type (None, blank, spaces, and "latest" count; every numbered tag
+  for both images, from `9` and `5` to `10.0` and `5.2.1`, and look-alike
+  tags do not; tags on other images, Streamlit, and a tag inside the image
+  name), the `default_image_only` rule (a container on `9.2` with a pinned
+  `pip install` gets no `PY315-PINNED-PACKAGE-INSTALL` finding, one on a
+  blank tag does), the synthetic objects on numbered tags (Advisory, and
+  dbt script 233 not Python), the preview, a dry run's
+  `PY315-PINNED-PACKAGE-INSTALL` objects (106, 231, 306, and 501), and
+  README "Affected and Advisory".
+- The public-template tests (docs/PLAN.md 17.20) are in
+  `tests/test_inventory.py` (synthetic public template 37, whose backing
+  script 998 is missing, and custom script 312 on it; a readable backing
+  script; templates that are not public; the workflow's archived custom
+  script; one template read), `tests/test_coverage_reasons.py` (the note
+  maps to `public_template` only), and `tests/test_app.py` (the preview's
+  Inventory, Findings, and support summary).
 - `tests/test_deploy.py` checks `start_service.sh` (executable bit, LF endings,
   no installs), the Dockerfiles, `.dockerignore`, and `docker/check_image.py`.
   Two of its tests run only inside the test images.

@@ -254,6 +254,9 @@ can see, including private objects. Treat them as internal and confidential.
   the schema.
 - **Share the web app with Civis admins only.** Anyone who can open the app sees
   everything the scanning user can see. The app's landing page says this too.
+  A report published for the Service (with **Publish** on the Service's page)
+  is shared separately from the Service, so share it with Civis admins only
+  too.
 - **Share the scanner job with Civis admins only.** Each scan saves the full
   report as a CSV file on the job's run, so anyone who can read the job can
   download it.

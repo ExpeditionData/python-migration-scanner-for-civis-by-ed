@@ -62,7 +62,9 @@ for your review.
   tool does not run `GRANT` statements.
 - **Share the web app with Civis admins only.** Anyone who can open it sees the
   names, owners, and links of every object the scanning user can see, including
-  private objects.
+  private objects. A report published for the Service is shared separately, so
+  share it the same way (see
+  [Open the app through a report](#open-the-app-through-a-report)).
 - **Share the scanner job with Civis admins only.** Each scan saves the full
   report as a CSV run output on the job, so anyone who can read the job can
   download it.
@@ -264,6 +266,9 @@ You need:
     app. Changing the Service's variables on its page is fine: in a live
     test, its **Repository** field showed this repository's address. Only the
     scanner job's page must not be saved.
+11. Optional: open the app through a report instead of the preview pane, so
+    live progress keeps updating. See [Open the app through a
+    report](#open-the-app-through-a-report).
 
 If the script stops after it created the scanner job but before the Service
 was finished, its `RECOVER` lines say so. To create only the Service, set
@@ -360,14 +365,46 @@ that user two ways: as the user who runs the script, and as the user who last
 updated it. Civis does not show who started a job run. The app's Scan history
 page does: its line "Started ... as <user>" names the user the scan ran as. In
 a live test, every scan was started with **Run scan** in the app, the job was
-last updated as the Robot user, and that line named the Robot user. That test
-did not separate the two descriptions, so set things up so both give the same
-answer:
+last updated as the Robot user, and that line named the Robot user. In a live
+test on December 15, 2026, a scan started with **Run** on the scanner job's
+page, signed in as the Robot user, ran with no dialog and no unsaved-changes
+warning, and Setup lines 1 to 5 still passed afterward. Neither test separated
+the two descriptions, so set things up so both give the same answer:
 
 - The install script creates and updates the scanner job, so run it signed in
   as the Robot user, every time.
-- Start scans with **Run scan** in the web app, which starts them through the
-  Service's owner (the Robot user). Do not start the job from its own page.
+- Start scans with **Run scan** in the web app, or with **Run** on the scanner
+  job's page while signed in as the Robot user. On the job's page, change
+  nothing and leave without saving. If Civis offers **Run With Your
+  Credentials**, do not choose it: that runs the scan as you. A scan started
+  either way shows in the app the same way and resumes the same way, and it
+  needs no running deployment. Do not schedule the job from its page: that has
+  not been tested, and a save of the page can clear the repository (see the
+  warning near the top of "Install").
+
+### Open the app through a report
+
+1. On the Service's page, click **Publish**. Civis creates a report for the
+   Service, shares the report with your default group, and starts the
+   deployment if it is stopped (seen in a live test on December 15, 2026).
+   Civis's help article "Civis Service Deployment" describes the report.
+2. Right away, open the report, take it out of full-screen mode, click the
+   Sharing icon, and remove the default group and everyone who is not a Civis
+   admin. The report is shared separately from the Service. Anyone who can
+   open the report can use the app, including **Run scan** and every finding,
+   so share it exactly like the Service.
+3. Open the app with **View Report**. Through the report, Civis renews the
+   session, so live progress keeps updating. In the live test, progress kept
+   updating for 15 minutes with no reload, and app pages still loaded after
+   that. In the preview pane on the Service's page, the session still expires
+   after about 5 to 6 minutes (see "If progress stops updating").
+4. Nobody can open the report while the deployment is stopped. Start it with
+   **Start Deployment** on the Service's page. Civis's article says an On
+   Demand Service sleeps after an hour with no views of its page or report,
+   and a view wakes it.
+
+In the live test, the app showed in the report with the default
+`CIVIS_FRAME_ANCESTORS`.
 
 ### Set up results storage and check the setup
 
@@ -427,7 +464,9 @@ people the app is shared with. The tool itself runs no `GRANT` statement.
 
 ### Run the first scan
 
-1. Open the app in the preview pane on the Service's page in Civis.
+1. Open the app through its report (see [Open the app through a
+   report](#open-the-app-through-a-report)), or in the preview pane on the
+   Service's page in Civis.
 2. On the Overview page, click **Run scan**. The button changes to "Scan
    running" and stays off until the scan ends, so only one scan runs at a
    time.
@@ -451,22 +490,26 @@ people the app is shared with. The tool itself runs no `GRANT` statement.
 5. To get the report, click **Download CSV** in the app. It saves the full
    report to your computer (see [Security and privacy](#security-and-privacy)).
 
-**Custom scripts and templates.** A custom script runs its template's code:
-it has no code of its own and takes every change made to the template's
-backing script. So a fix in the backing script fixes every custom script made
-from that template. Inventory and Findings show each custom script's template
-ID and backing script ID (the backing script is linked when the scan also
-checked it), and both pages can be filtered by template ID. The Overview says
-how many templates, used by how many custom scripts, have findings. Civis
-also lists each custom script under its backing script's type; the scan
-counts it once, as a custom script. If the user the scan runs as cannot read
-a template's backing script (Civis answers HTTP 404), for example because the
-template is public and Civis or another organization owns the backing script,
-the scan checks each custom script's code preview instead. The code preview
-is the code the custom script runs, with its arguments filled in. The image
-is set on the backing script, so these custom scripts are marked "partial",
-with default image and impact unknown. If your organization owns the backing
-script, share it with the Robot user and run a new scan.
+**Custom scripts and templates.** A custom script runs its template's code: it
+has no code of its own and takes every change made to the template's backing
+script. So a fix in the backing script fixes every custom script made from
+that template. Inventory and Findings show each custom script's template ID
+and backing script ID (the backing script is linked when the scan also checked
+it), and both pages can be filtered by template ID. The Overview says how many
+templates, used by how many custom scripts, have findings. Civis also lists
+each custom script under its backing script's type; the scan counts it once,
+as a custom script. If the user the scan runs as cannot read a template's
+backing script (Civis answers HTTP 404), the scan checks each custom script's
+code preview instead. The code preview is the code the custom script runs,
+with its arguments filled in. If the template is public, Civis maintains its
+code and image, which are not available to customers, and Civis Support said
+in December 2026 that public templates do not use `datascience-python` or
+`civis-jupyter-python3`. These custom scripts are marked "partial" and
+Advisory, and the support summary counts them as `public_template`. If the
+template is not public, the image is set on the backing script, so these
+custom scripts are marked "partial" with default image and impact unknown; if
+your organization owns the backing script, share it with the Robot user and
+run a new scan.
 
 **If a list stops partway.** The scan first lists every object type from
 Civis. If Civis stops returning one type's list partway (for example with an
@@ -539,21 +582,24 @@ parameter. An update with the install script removes it and prints
 `run_id_removed=yes`. Until then, the scanner ignores it and logs
 `RUN_ID_IGNORED`, and line 4 on the Setup page shows "review".
 
-**If progress stops updating.** Live progress updates on its own for a few
-minutes after the Civis page loads. Then Civis's session for the page
-expires: Civis's proxy in front of the Service uses a cookie that lasts about
-5 to 6 minutes from the whole-page load, and only a reload of the whole Civis
-page renews it. Clicks inside the app do not extend it (measured November
-18, 2026). The app then stops updating and says so. To see the latest progress, reload the whole
-Civis page with the browser's reload button (F5 on Windows). Reloading only
-the app's frame does not help. After the reload, the app opens on the page
-you were on, if you were on it in the last 30 minutes. That includes the page
-you clicked when "Cookie expired." showed. If the browser does not let the app
-keep that note, the app opens on the Overview page. Civis's "Cookie
-expired." message on the Service's page means the same thing: once the cookie has expired, any click in the app shows
-"Cookie expired." in the frame until you reload the whole Civis page. Press
-F5 before you change checklist statuses on the Findings page: a save after
-the cookie expires shows "Cookie expired." and the unsaved statuses are lost.
+**If progress stops updating.** This applies to the preview pane on the
+Service's page. Through the Service's report (see [Open the app through a
+report](#open-the-app-through-a-report)), live progress keeps updating. Live
+progress updates on its own for a few minutes after the Civis page loads. Then
+Civis's session for the page expires: Civis's proxy in front of the Service
+uses a cookie that lasts about 5 to 6 minutes from the whole-page load, and
+only a reload of the whole Civis page renews it. Clicks inside the app do not
+extend it (measured November 18, 2026). The app then stops updating and says
+so. To see the latest progress, reload the whole Civis page with the browser's
+reload button (F5 on Windows). Reloading only the app's frame does not help.
+After the reload, the app opens on the page you were on, if you were on it in
+the last 30 minutes. That includes the page you clicked when "Cookie expired."
+showed. If the browser does not let the app keep that note, the app opens on
+the Overview page. Civis's "Cookie expired." message on the Service's page
+means the same thing: once the cookie has expired, any click in the app shows
+"Cookie expired." in the frame until you reload the whole Civis page. Press F5
+before you change checklist statuses on the Findings page: a save after the
+cookie expires shows "Cookie expired." and the unsaved statuses are lost.
 
 ### The CSV report
 

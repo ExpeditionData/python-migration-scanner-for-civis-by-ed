@@ -974,3 +974,18 @@ Anything that did not match the README (general terms only):
 
 Support summary (item 5.7):
 ```
+
+## Checks for v0.1.2 (December 15, 2026, on v0.1.1)
+
+Two checks on the kept install, before v0.1.2 (docs/PLAN.md 17.20). Pass or
+fail only.
+
+1. **Run from the scanner job's page.** Signed in as the Robot user, click
+   **Run** on the scanner job's page, change nothing, and leave without
+   saving. PASS: no dialog and no unsaved-changes warning, the scan
+   succeeded, and afterward Setup lines 1 to 5 pass.
+2. **The Service's report.** With the deployment stopped, click **Publish**
+   on the Service's page, change the report's sharing, open the app with
+   **View Report**, and run a scan. PASS: Publish worked and started the
+   deployment, the report's sharing was changed, live progress kept updating
+   for 15 minutes with no reload, and Findings loaded after that.
