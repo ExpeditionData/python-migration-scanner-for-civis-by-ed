@@ -714,6 +714,16 @@ digest and checked, on November 19, 2026. The scanner image moved from `9.1.1`
 to `9.2.0` in `v0.1.0-rc13` for its updated CA certificates (Python 3.14.10,
 civis-python 2.11.0).
 
+## Release updates and feedback
+
+To get an email when a new release comes out, or to tell us what worked, what
+did not, or what a scan missed, use the form at
+[expedition-data.com/python-migration-scanner](https://expedition-data.com/python-migration-scanner).
+The form is separate from the tool. By design, the tool sends no data to
+Expedition Data LLC, so we receive only what you type into the form. Do not
+include code, object names, run logs, or scan results from your Civis
+environment.
+
 ## For developers
 
 - **Setup and test commands:** see [CLAUDE.md](CLAUDE.md).
