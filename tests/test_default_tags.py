@@ -257,6 +257,36 @@ def test_a_workflow_is_affected_only_when_one_inline_task_is_on_a_default_tag():
     assert impacts(objects, [6]) == {6: (Impact.ADVISORY, False)}
 
 
+# --- A tag that is not text (docs/PLAN.md 17.21) ---------------------------------------------------------------
+
+# A workflow definition is YAML, so an unquoted tag such as 9.2 or 9 arrives as a number.
+NOT_TEXT = [9.2, 9, 9.1, 5, 5.2, 10, 10.0, True]
+
+
+@pytest.mark.parametrize("tag", NOT_TEXT, ids=_show)
+def test_a_tag_that_is_not_text_is_a_numbered_tag(tag):
+    assert is_default_tag(DATASCIENCE, tag) is False
+    for object_type in (ObjectType.PYTHON_SCRIPT, ObjectType.CONTAINER_SCRIPT):
+        image = classify_image(object_type, DATASCIENCE, tag)
+        assert (image.impact, image.uses_default_image, image.tag) == (Impact.ADVISORY, False, str(tag))
+
+
+def test_an_image_name_that_is_not_text_is_read_as_text():
+    image = classify_image(ObjectType.CONTAINER_SCRIPT, 12345, None)
+    assert (image.name, image.impact, image.uses_default_image) == ("12345", Impact.ADVISORY, False)
+
+
+@pytest.mark.parametrize("yaml_tag", ["9.2", "9", "5.2", "10", "9.10"])
+def test_a_workflow_with_an_unquoted_number_tag_is_advisory(yaml_tag):
+    data = instance(None)
+    definition = data["workflows"][0]["definition"]
+    assert definition.count("docker_image_tag: null") == 2
+    data["workflows"][0]["definition"] = definition.replace("docker_image_tag: null", f"docker_image_tag: {yaml_tag}")
+    objects, _ = inventoried(data)
+    assert impacts(objects, [6]) == {6: (Impact.ADVISORY, False)}
+    assert objects[6].scan_note in (None, "")
+
+
 # --- Rules that apply only on the default image ----------------------------------------------------------------
 
 PINNED_COMMAND = "pip install pandas==2.2.3 && python run.py"

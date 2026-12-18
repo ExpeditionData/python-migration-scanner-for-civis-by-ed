@@ -125,6 +125,40 @@ def test_one_failed_list_call_no_longer_stops_the_scan(tmp_path, log_stream, mon
     assert scan_runs(tmp_path) == [("running", 0), ("succeeded", 1)]
 
 
+def _odd_workflows(user: dict) -> list[dict]:
+    """Made-up workflows that stopped every scan before v0.1.3 (docs/PLAN.md 17.21): an inline task on an unquoted
+    number tag, a date PyYAML cannot build, and a list as a task's action."""
+    head = "version: '2.0'\nexample:\n  tasks:\n"
+    definitions = {
+        607: head + "    inline_python:\n      action: civis.scripts.python3\n      input:\n"
+                    "        docker_image_tag: 9.2\n        source: |\n          print('example')\n",
+        608: head + "    run_one:\n      action: civis.run_job\n      input:\n        job_id: 2021-02-30\n",
+        609: head + "    run_one:\n      action: [civis.run_job]\n",
+    }
+    return [{"id": i, "name": "Example odd workflow", "archived": False, "hidden": False, "valid": True,
+             "user": user, "definition": text} for i, text in definitions.items()]
+
+
+def test_odd_workflow_definitions_do_not_stop_the_scan(tmp_path, log_stream):
+    data = synthetic()
+    data["workflows"] = data["workflows"] + _odd_workflows(data["workflows"][0]["user"])
+    assert dry_run(tmp_path, now=NOW, data=data, github_token=None).status == "succeeded"
+    logged = lines(log_stream)
+    assert not [line for line in logged if line.startswith("FATAL")]
+    assert scan_runs(tmp_path) == [("running", 0), ("succeeded", 1)]
+    conn = sqlite3.connect(tmp_path / "results.sqlite")
+    try:
+        rows = dict((r[0], r[1:]) for r in conn.execute(
+            "SELECT object_id, scan_status, impact, scan_note FROM objects "
+            "WHERE object_type = 'workflow' AND object_id IN (601, 607, 608, 609)"))
+    finally:
+        conn.close()
+    assert rows[607][:2] == ("scanned", "advisory")
+    assert rows[608] == ("not_scanned", "unknown", "The workflow definition is not valid YAML.")
+    assert rows[609] == ("not_scanned", "unknown", "The workflow definition has an unexpected structure.")
+    assert rows[601][0] != "not_scanned"
+
+
 EVERY_LIST_FAILS = {
     "python_script": {"status": 503, "after": 2},  # The first list read, so its error and step are on the FATAL line.
     "container_script": {"status": 500},

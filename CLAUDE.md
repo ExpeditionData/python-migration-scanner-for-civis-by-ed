@@ -86,9 +86,9 @@ be made public at any time.
   Service moved to `v0.1.0-rc12` for a scan with the GitHub token, and move
   to `v0.1.0-rc13` (scanner image 9.2.0) for the last scan with the token
   and the support summary. After the retest, the install was kept for real
-  use; it moved to `v0.1.0-rc14`, then to `v0.1.0`, `v0.1.1-rc1`, `v0.1.1`, and
-  `v0.1.2-rc1`. `v0.1.0` is the first release, `v0.1.1` the second, and `v0.1.2`
-  the third; each has a GitHub Release. Every later release gets a tag and a
+  use; it moved to `v0.1.0-rc14`, then to `v0.1.0`, `v0.1.1-rc1`, `v0.1.1`,
+  `v0.1.2-rc1`, and `v0.1.2`. `v0.1.0` is the first release, `v0.1.1` the
+  second, and `v0.1.2` the third; each has a GitHub Release. Every later release gets a tag and a
   GitHub Release whose notes say whether a setting, a parameter, or an
   environment variable was added or changed (README "Update to a new release",
   step 1). Create a tag or a GitHub Release only when Rob's prompt says to.
@@ -291,7 +291,13 @@ The approved design is in [docs/PLAN.md](docs/PLAN.md) (approved October 9,
   **Run** on the scanner job's page and opening the app through the
   Service's report; `__version__` is 0.1.2; its first build, `v0.1.2-rc1`,
   passed its live update and scan on the kept install, and `v0.1.2` releases the
-  same code (docs/PLAN.md 17.20.23).
+  same code (docs/PLAN.md 17.20.23). v0.1.3 (docs/PLAN.md 17.21) fixes two
+  findings of a report-only code review: an unquoted number as a workflow
+  task's image tag (YAML reads `9.2` or `9` as a number) no longer stops the
+  scan, and any error while reading one workflow's definition marks only that
+  workflow not scanned; and Python's parser warnings about scanned code no
+  longer reach the run log. `__version__` is 0.1.3; its first build is
+  `v0.1.3-rc1`.
 - **App flow.** `app/__init__.create_app` -> `app/services.py` (Civis or local
   data layer, job settings cache) -> `app/pages.py` routes -> `app/views.py`
   (pure shaping) -> `app/templates/`. **Objects by type and ID (docs/PLAN.md
@@ -565,7 +571,24 @@ The approved design is in [docs/PLAN.md](docs/PLAN.md) (approved October 9,
   not Python (rule 13.5). An archived job that an active workflow runs is
   a custom script when its `jobs.get` response has `from_template_id`
   (checked before the type words), and is built with `custom_item` and the
-  scan's one `TemplateCache`.
+  scan's one `TemplateCache`. An image name or tag that is not text (YAML
+  reads an unquoted `9.2` or `9` in a workflow definition as a number) is
+  read as text first (`base.as_text`), so it is a numbered tag
+  (docs/PLAN.md 17.21).
+- **Workflow definitions (docs/PLAN.md 17.21).** `workflows.parse_definition`
+  never raises: any error from `yaml.safe_load` (a YAML error, a value PyYAML
+  cannot build such as the date `2021-02-30`, or `RecursionError`) gives the
+  fixed note `INVALID_YAML`, and any error while reading the tasks (such as
+  a list as an action) gives `UNEXPECTED_STRUCTURE`. Either way nothing read
+  from that definition is kept, the workflow is not scanned with the note,
+  and the scan goes on.
+- **Parser warnings (docs/PLAN.md 17.21).** `scanner/__main__._configure_logging`,
+  which `main()` calls for live and dry runs, first calls
+  `_quiet_parser_warnings`, which ignores `SyntaxWarning` and
+  `DeprecationWarning` for the whole run before any worker thread starts.
+  Without it, `ast.parse` prints a `SyntaxWarning` to stderr (the run log)
+  for code such as `"\d"` in a string with no raw prefix, quoting those
+  characters.
 - **Public templates (docs/PLAN.md 17.20).** `TemplateCache` keeps each
   template's `public` field from `templates.get_scripts` (no extra call;
   public only when it `is True`). When a template is public and its backing
@@ -687,7 +710,18 @@ Run the full suite on both Python versions before every commit:
   no notebook link (host, bucket, query string, or signature) reaches a log
   line, table row, CSV line, or exception text, malicious schema names are
   rejected, keys in exceptions are redacted, and values from Civis render as
-  text in the web app.
+  text in the web app. Two of its tests scan code with an invalid escape
+  sequence (Python, a notebook cell, and `python3 -c` in shell text, in the
+  main thread and a worker thread) in a subprocess: without
+  `_configure_logging` stderr has a `SyntaxWarning`, and with it stderr is
+  empty (docs/PLAN.md 17.21).
+- The workflow definition tests for v0.1.3 (docs/PLAN.md 17.21) are in
+  `tests/test_default_tags.py` (tags that are not text, an image name that is
+  not text, and workflows on unquoted number tags), `tests/test_inventory.py`
+  (odd definitions give a fixed note and keep nothing, unquoted number tags
+  are read, and an odd definition marks only its workflow not scanned), and
+  `tests/test_fatal.py` (a dry run with three odd workflows succeeds with no
+  FATAL line).
 - `tests/test_notebook_links.py` covers the fresh notebook link (docs/PLAN.md
   17.9): the synthetic `notebooks.get` signs a new link on every call on a
   `SyntheticClock` (`scanner/synthetic/links.py`), and the synthetic file

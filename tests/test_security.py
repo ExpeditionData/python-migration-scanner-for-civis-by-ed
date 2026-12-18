@@ -15,6 +15,8 @@ import os
 import re
 import sqlite3
 import stat
+import subprocess
+import sys
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -308,6 +310,65 @@ def test_scanner_log_lines_are_structured(scanner_log):
 def test_scanner_log_rejects_free_text(call):
     with pytest.raises((ValueError, TypeError)):
         call()
+
+
+# Python prints a SyntaxWarning to stderr, the run log, when ast.parse reads "\\d" in a string with no raw prefix,
+# and the warning quotes those characters of the scanned code (docs/PLAN.md 17.21). The scanner turns these off
+# in _configure_logging, which main() calls for live and dry runs. Each scan runs in a subprocess, because a
+# warning is printed only once per place in a process.
+PARSE_WARNING_CODE = 'import re\npattern = re.compile("\\d+")\n'
+PARSE_WARNING_RUNNER = """
+import sys
+import threading
+from pathlib import Path
+
+folder = Path(sys.argv[1])
+if sys.argv[2] == "quiet":
+    from scanner.__main__ import _configure_logging
+    _configure_logging()
+from scanner.engine import Engine
+
+engine = Engine()
+code = (folder / "code.py").read_text(encoding="utf-8")
+notebook = (folder / "notebook.ipynb").read_text(encoding="utf-8")
+command = (folder / "command.sh").read_text(encoding="utf-8")
+
+
+def scan(label):
+    engine.scan_python(code, label)
+    engine.scan_notebook(notebook, label)
+    engine.scan_shell(command, label)
+
+
+scan("main")
+worker = threading.Thread(target=scan, args=("worker",))
+worker.start()
+worker.join()
+"""
+
+
+def _scan_code_with_invalid_escapes(tmp_path, mode: str) -> str:
+    (tmp_path / "code.py").write_text(PARSE_WARNING_CODE, encoding="utf-8")
+    cell = {"cell_type": "code", "source": PARSE_WARNING_CODE, "outputs": [], "metadata": {}}
+    (tmp_path / "notebook.ipynb").write_text(json.dumps({"cells": [cell]}), encoding="utf-8")
+    (tmp_path / "command.sh").write_text("python3 -c 'import re; re.compile(\"\\d\")'\n", encoding="utf-8")
+    runner = tmp_path / "runner.py"
+    runner.write_text(PARSE_WARNING_RUNNER, encoding="utf-8")
+    env = {k: v for k, v in os.environ.items() if k not in ("PYTHONWARNINGS", "CIVIS_API_KEY")}
+    env["PYTHONPATH"] = str(ROOT)
+    done = subprocess.run([sys.executable, str(runner), str(tmp_path), mode], cwd=ROOT, env=env,
+                          capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0, done.stderr[-500:]
+    return done.stderr
+
+
+def test_scanned_code_makes_python_print_a_syntax_warning(tmp_path):
+    """The control: without the scanner's setting, this code does print a warning."""
+    assert "SyntaxWarning" in _scan_code_with_invalid_escapes(tmp_path, "loud")
+
+
+def test_parser_warnings_about_scanned_code_never_reach_the_run_log(tmp_path):
+    assert _scan_code_with_invalid_escapes(tmp_path, "quiet") == ""
 
 
 # --- 3. Temp directories --------------------------------------------------------

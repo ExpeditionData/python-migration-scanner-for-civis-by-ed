@@ -96,19 +96,33 @@ def _task_maps(document: dict) -> list[dict]:
     return found
 
 
+INVALID_YAML = "The workflow definition is not valid YAML."
+UNEXPECTED_STRUCTURE = "The workflow definition has an unexpected structure."
+
+
 def parse_definition(text: str | None) -> WorkflowDefinition:
+    """Read one workflow definition. Any error while reading it marks only this workflow as not scanned, with one
+    of the two fixed notes above, and never stops the scan (docs/PLAN.md 17.21)."""
     result = WorkflowDefinition()
     if not text or not text.strip():
         return result
     try:
         document = yaml.safe_load(text)
-    except yaml.YAMLError:
-        result.error = "The workflow definition is not valid YAML."
-        return result
+    except Exception:
+        # yaml.YAMLError, and also a value PyYAML cannot build (a date such as 2021-02-30 raises ValueError) or
+        # nesting deep enough to raise RecursionError.
+        return WorkflowDefinition(error=INVALID_YAML)
     if not isinstance(document, dict):
-        result.error = "The workflow definition has an unexpected structure."
-        return result
+        return WorkflowDefinition(error=UNEXPECTED_STRUCTURE)
+    try:
+        _read_tasks(document, result)
+    except Exception:
+        # For example an action that is a list or a map (TypeError). Nothing read from this definition is kept.
+        return WorkflowDefinition(error=UNEXPECTED_STRUCTURE)
+    return result
 
+
+def _read_tasks(document: dict, result: WorkflowDefinition) -> None:
     for tasks in _task_maps(document):
         for name, task in tasks.items():
             if not isinstance(task, dict):
@@ -144,7 +158,6 @@ def parse_definition(text: str | None) -> WorkflowDefinition:
                 result.inline_tasks.append(InlineTask(str(name), action, None))
                 if template_id is None:
                     result.dynamic_references += 1
-    return result
 
 
 def list_workflows(ctx: InventoryContext) -> list:

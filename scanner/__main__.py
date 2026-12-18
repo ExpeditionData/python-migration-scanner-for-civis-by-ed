@@ -24,6 +24,7 @@ import argparse
 import json
 import logging
 import sys
+import warnings
 from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
@@ -39,7 +40,17 @@ EXIT_CODES = {"succeeded": 0, "tables_failed": 3, "failed": 1}
 DRY_RUN_SCHEMA = "dry_run_results"
 
 
+def _quiet_parser_warnings() -> None:
+    """Turn off Python's warnings about scanned code. ``ast.parse`` prints a SyntaxWarning to stderr, which is the
+    run log, for code such as "\\d" in a string with no raw prefix, and the warning quotes a few characters of that
+    code. The scanner's log is written only through scan_log (SECURITY.md), so these are ignored for the whole run,
+    before any worker thread starts (docs/PLAN.md 17.21)."""
+    warnings.filterwarnings("ignore", category=SyntaxWarning)
+    warnings.filterwarnings("ignore", category=DeprecationWarning)
+
+
 def _configure_logging() -> None:
+    _quiet_parser_warnings()
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s %(message)s")
     install_redaction(logging.getLogger())
     scan_log.configure()

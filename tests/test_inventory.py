@@ -12,9 +12,9 @@ from common.models import Impact, ObjectType, ScanStatus, WorkflowRef
 from scanner.inventory import build_inventory
 from scanner.inventory.base import classify_image, normalize_image, schedule_summary
 from scanner.inventory.users import USERS_ACTIVE_NOTE, USERS_NONE_NOTE, load_users, scanning_user
-from scanner.inventory.workflows import SAVED_COPY_NOTE, parse_definition
+from scanner.inventory.workflows import INVALID_YAML, SAVED_COPY_NOTE, UNEXPECTED_STRUCTURE, parse_definition
 from scanner.retrieval.civis_git import TAG_READ_AT_BRANCH, CivisGitFiles
-from tests.fake_civis import FakeAPIError, FakeClient, items_by_id
+from tests.fake_civis import FIXTURES, FakeAPIError, FakeClient, items_by_id
 
 
 # A scan on this day with the default 400-day LOOKBACK_DAYS, as the runner passes it (docs/PLAN.md 17.6).
@@ -217,6 +217,56 @@ def test_unreadable_objects_are_listed_with_a_reason(built):
     assert "HTTP 403" in reasons[(ObjectType.PYTHON_SCRIPT, 107)]
     assert "not valid YAML" in reasons[(ObjectType.WORKFLOW, 603)]
     assert any("job 888" in r for (t, i), r in reasons.items() if (t, i) == (ObjectType.WORKFLOW, 601))
+
+
+# Definitions that made parse_definition raise before v0.1.3, which stopped the whole scan (docs/PLAN.md 17.21).
+# Each one starts with a task that would be kept, to check that nothing read from the definition is kept.
+_FIRST_TASK = "version: '2.0'\nexample:\n  tasks:\n    first:\n      action: civis.run_job\n      input:\n        job_id: 101\n"
+ODD_DEFINITIONS = {
+    "a date PyYAML cannot build": (_FIRST_TASK + "    second:\n      action: civis.run_job\n      input:\n"
+                                   "        job_id: 2021-02-30\n", INVALID_YAML),
+    "nesting too deep": ("version: '2.0'\nexample: " + "[" * 20000 + "]" * 20000 + "\n", INVALID_YAML),
+    "a list as the action": (_FIRST_TASK + "    second:\n      action: [civis.run_job, civis.run_workflow]\n",
+                             UNEXPECTED_STRUCTURE),
+    "a map as the action": (_FIRST_TASK + "    second:\n      action: {name: civis.scripts.python3}\n",
+                            UNEXPECTED_STRUCTURE),
+}
+
+
+@pytest.mark.parametrize("case", list(ODD_DEFINITIONS))
+def test_an_odd_definition_gives_a_fixed_note_and_keeps_nothing(case):
+    text, note = ODD_DEFINITIONS[case]
+    parsed = parse_definition(text)
+    assert parsed.error == note
+    assert (parsed.job_ids, parsed.workflow_ids, parsed.inline_tasks, parsed.dynamic_references) == (set(), set(), [], 0)
+
+
+def test_unquoted_number_tags_in_a_definition_are_read():
+    text = ("version: '2.0'\nexample:\n  tasks:\n"
+            "    inline_python:\n      action: civis.scripts.python3\n      input:\n"
+            "        docker_image_tag: 9.2\n        source: print('example')\n"
+            "    inline_container:\n      action: civis.scripts.containers\n      input:\n"
+            "        docker_image_name: civisanalytics/datascience-python\n        docker_image_tag: 9\n"
+            "        docker_command: python run.py\n")
+    parsed = parse_definition(text)
+    assert parsed.error is None
+    assert [(t.task, t.uses_default_image) for t in parsed.inline_tasks] == [("inline_python", False),
+                                                                           ("inline_container", False)]
+
+
+def test_an_odd_definition_marks_only_its_workflow_not_scanned():
+    data = json.loads((FIXTURES / "synthetic_instance.json").read_text(encoding="utf-8"))
+    user = data["workflows"][0]["user"]
+    for offset, case in enumerate(ODD_DEFINITIONS):
+        data["workflows"].append({"id": 650 + offset, "name": "Example odd workflow", "archived": False,
+                                  "hidden": False, "valid": True, "user": user,
+                                  "definition": ODD_DEFINITIONS[case][0]})
+    inventory = build_inventory(FakeClient(data), cutoff=CUTOFF)
+    workflows = {i.obj.object_id: i.obj for i in inventory.items if i.obj.object_type is ObjectType.WORKFLOW}
+    for offset, case in enumerate(ODD_DEFINITIONS):
+        odd = workflows[650 + offset]
+        assert (odd.scan_status, odd.scan_note) == (ScanStatus.NOT_SCANNED, ODD_DEFINITIONS[case][1]), case
+    assert workflows[601].scan_status is not ScanStatus.NOT_SCANNED
 
 
 def test_dynamic_workflow_references_are_reported(built):

@@ -58,8 +58,18 @@ def field_of(obj: Any, key: str, default: Any = None) -> Any:
     return default if value is None else value
 
 
-def normalize_image(name: str | None, tag: str | None) -> tuple[str | None, str | None]:
-    """Lower-case the image name, drop the Docker Hub registry prefix, and split off a tag."""
+def as_text(value: Any) -> str | None:
+    """An image name or tag as text. A workflow definition is YAML, so an unquoted tag such as ``9.2`` or ``9``
+    arrives as a number; it is read as text so one such value never stops the scan (docs/PLAN.md 17.21)."""
+    if value is None or isinstance(value, str):
+        return value
+    return str(value)
+
+
+def normalize_image(name: Any, tag: Any) -> tuple[str | None, str | None]:
+    """Lower-case the image name, drop the Docker Hub registry prefix, and split off a tag. A name or tag that is
+    not text (an unquoted YAML number) is read as text first (``as_text``)."""
+    name, tag = as_text(name), as_text(tag)
     if not name or not name.strip():
         return None, tag
     name = name.strip().lower()
@@ -72,7 +82,7 @@ def normalize_image(name: str | None, tag: str | None) -> tuple[str | None, str 
     return name, tag
 
 
-def is_default_tag(image: str | None, tag: str | None) -> bool:
+def is_default_tag(image: str | None, tag: Any) -> bool:
     """True when ``tag`` follows Civis's default image: None, blank after stripping, or "latest" (decision 1.4,
     restored in docs/PLAN.md 17.20).
 
@@ -80,7 +90,9 @@ def is_default_tag(image: str | None, tag: str | None) -> bool:
     December 2026 that an object made with no tag gets the newest tag available at creation and keeps it, and that
     objects saved on 9.1, 9.2, 5.1, or 5.2 keep their image after February. Civis's image policy starts a new
     major version for a change such as a new Python version, so a major tag stays too. ``image`` is not used: the
-    caller checks that the image is a known Civis default image."""
+    caller checks that the image is a known Civis default image. A tag that is not text (an unquoted YAML number such
+    as 9.2) is read as text, so it is a numbered tag (docs/PLAN.md 17.21)."""
+    tag = as_text(tag)
     return tag is None or tag.strip() in ("", "latest")
 
 
@@ -92,7 +104,7 @@ class ImageClass:
     impact: Impact
 
 
-def classify_image(object_type: ObjectType, name: str | None, tag: str | None) -> ImageClass:
+def classify_image(object_type: ObjectType, name: Any, tag: Any) -> ImageClass:
     """Apply the approved default-image rule.
 
     A known Civis default image with a blank or "latest" tag counts as the
