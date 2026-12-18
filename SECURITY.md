@@ -77,8 +77,8 @@ while they run ([start_service.sh](start_service.sh) and
 - The scanner job's own run. When a scan starts and the newest scan in the
   result tables stopped partway, the scanner reads that scan's last run of
   the scanner job (`scripts.get_containers_runs`) and keeps only its state and
-  end time, to decide whether to resume it (README "Resuming a stopped
-  scan").
+  end time, to decide whether to resume it (docs/USER_GUIDE.md, "Resuming
+  a stopped scan").
 
 **Changes:** the tool is designed to be read-only on every Civis object. It
 does not edit, archive, share, or delete your scripts, notebooks, Services, or

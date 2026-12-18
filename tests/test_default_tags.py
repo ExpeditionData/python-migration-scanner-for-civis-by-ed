@@ -357,13 +357,13 @@ def test_the_dry_run_matches_the_pinned_install_rule_only_on_blank_and_latest(tm
     assert pinned_install == {106, 231, 306, 501}
 
 
-def test_the_readme_says_blank_and_latest_are_affected():
-    """README "Affected and Advisory" states the rule the scanner applies."""
+def test_the_user_guide_says_blank_and_latest_are_affected():
+    """docs/USER_GUIDE.md "Affected and Advisory" states the rule the scanner applies."""
     from pathlib import Path
 
-    readme = " ".join((Path(__file__).resolve().parent.parent / "README.md").read_text(encoding="utf-8").split())
-    start = readme.index("**Affected and Advisory.**")
-    section = readme[start:readme.index("**", start + len("**Affected and Advisory.**"))]
+    guide = (Path(__file__).resolve().parent.parent / "docs" / "USER_GUIDE.md").read_text(encoding="utf-8")
+    start = guide.index("\n### Affected and Advisory\n")
+    section = " ".join(guide[start:guide.index("\n#", start + 1)].split())
     assert ('A finding is "Affected in February" when its object runs on a Civis default image with a blank or '
             "`latest` tag.") in section
     assert "Every numbered tag, such as `9.2`, `9`, or `9.2.0`, is Advisory." in section

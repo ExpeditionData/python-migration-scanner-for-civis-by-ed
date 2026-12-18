@@ -27,7 +27,9 @@ It has two parts:
 > any damages arising from use of this tool and has no obligation to provide
 > support or updates. This is not professional advice.
 
-Setup takes about 30 minutes and is described in [Setup](#setup) below. Field
+Setup takes about 30 minutes. This README is the admin guide: it walks an
+admin through installing, updating, and removing the tool, in order. To use
+the app once it is installed, see the [user guide](docs/USER_GUIDE.md). Field
 names are the ones the Civis web interface showed in a live test, or the ones
 used in Civis help articles.
 
@@ -49,170 +51,114 @@ statement below to the code and tests that implement it. By design:
 These statements describe intended behavior. The full source code is available
 for your review.
 
-### Setup guidance for admins
-
-- **Run as the Robot user.** The scanner sees only what its user can see.
-- **Use a dedicated results schema.** Choose a schema used only for this tool.
-  When the app creates it (or a database admin creates it with
-  `AUTHORIZATION`), the database user behind the scanner job's `RESULTS_DB`
-  credential owns it. Other database users have no access by default, apart
-  from superusers, so admins read results through the app. To query the
-  tables directly, use that credential, or give a group read access (see
-  [Read access to the result tables](#read-access-to-the-result-tables)). The
-  tool does not run `GRANT` statements.
-- **Share the web app with Civis admins only.** Anyone who can open it sees the
-  names, owners, and links of every object the scanning user can see, including
-  private objects. A report published for the Service is shared separately, so
-  share it the same way (see
-  [Open the app through a report](#open-the-app-through-a-report)).
-- **Share the scanner job with Civis admins only.** Each scan saves the full
-  report as a CSV run output on the job, so anyone who can read the job can
-  download it.
-- **GitHub token (optional).** The normal setup has no token (see "Before you
-  start" below). If you add one:
-  - Use a fine-grained token with read-only "Contents" permission.
-  - Limit it to the repositories your Civis objects use. This still limits
-    which private repositories it can read, but GitHub gives every
-    fine-grained token read access to all public repositories, whatever
-    repositories it is limited to. With a token attached, the scan also
-    downloads public repositories that your Civis objects use, so those
-    objects are scanned from GitHub.
-  - Give it an expiration date.
-  - Set it in the install script, which attaches it to the scanner job only,
-    never to the Service.
-- **Retention.** All scan runs are kept by default. To delete old runs
-  automatically, set `RETENTION_DAYS` in the install script and run an update
-  (see [Update to a new release](#update-to-a-new-release)). To delete runs
-  by hand, use the SQL in [SECURITY.md](SECURITY.md#keeping-and-deleting-results).
-- **Downloads.** "Download CSV" in the web app saves the full report to the
-  viewer's computer, outside Civis. Decide whether your admins should use it.
-- **Framing rule.** The app is designed to allow framing only by itself and
-  Civis Platform, and to enforce this rule by default. For troubleshooting only,
-  the optional Service setting `CIVIS_FRAME_ANCESTORS_REPORT_ONLY=true` turns a
-  wrong framing rule into a browser console warning instead of a blank page.
-  Set it back to `false` once the app shows inside Civis.
-
 ## Setup
 
-Point both parts at a **release tag** of this repository, never at `main`. In
-the steps below, replace `<release tag>` with the newest release listed on
-this repository's Releases page, for example `v1.0.0`. The install script
-puts the same tag on both parts.
+Follow these sections in order: [Before you start](#before-you-start),
+[Install](#install),
+[Set up results storage and check the setup](#set-up-results-storage-and-check-the-setup),
+and [Run the first scan](#run-the-first-scan). The sections after them cover
+opening the app later, updates, and removal, and the
+[Reference](#reference) section has the details.
 
-An install script creates and updates the scanner job and the Service for
-you, through the Civis API. You paste it into a Civis Python script, set a
-few values at its top, and run it. It is the only part of the tool that
-creates or changes a script or a Service in Civis, and it changes only these
-two objects (see [SECURITY.md](SECURITY.md#the-install-script)).
+The install script creates two objects in Civis, both owned by the user who
+runs it:
+
+- **Python Migration Scanner: scanner job**, a container script that runs the
+  scans and saves each scan's full report as a CSV run output.
+- **Python Migration Scanner: web app**, a Service that runs the web app.
+
+It is the only part of the tool that creates or changes a script or a
+Service in Civis, and it changes only these two objects (see
+[SECURITY.md](SECURITY.md#the-install-script)). Every field it sets is listed
+in [What the install script sets](#what-the-install-script-sets).
 
 **Do not save the scanner job's page in Civis.** The page's **Repository**
 field cannot show this repository's address, and a save can clear it. Make
 every change to the scanner job, and to the Service fields the script sets,
 with the install script (see
 [Update to a new release](#update-to-a-new-release)). The Service's optional
-environment variables (step 10 of [Install](#install)) are the only settings
-you change on a page. Sharing an object does not save its page.
+environment variables are the only settings you change on a page. Sharing an
+object does not save its page.
 
 ### Before you start
 
-You need:
-
-1. **A Civis admin** to do the setup and to be the first person the app is
-   shared with.
-2. **The Robot user.** The scanner sees only what the user who runs it can see,
-   so it should run as your organization's Robot user (or another service
-   account that can read every object you want scanned). The web app's Civis
-   API key belongs to the Service's owner, and scans started from the app run
-   as that user, so the Robot user should own the Service too, and the
-   database credential you choose for the results should be the Robot user's.
-   The install script makes the user who runs it the owner of both objects,
-   so run it as the Robot user.
+1. **A Civis admin does the setup, signed in as the Robot user.** The scanner
+   sees only what the user who runs it can see, so it should run as your
+   organization's Robot user (or another service account that can read every
+   object you want scanned). The web app's Civis API key belongs to the
+   Service's owner, and scans started from the app run as that user, so the
+   Robot user should own the Service too, and the database credential you
+   choose for the results should be the Robot user's. The install script
+   makes the user who runs it the owner of both objects, so run it as the
+   Robot user.
 
    **If you have no Robot user**, use a dedicated service account, not a
    personal account. If a person's account is deactivated, the Service stops
    working, and the results schema belongs to that person's database user, so
    a database admin then has to reassign it. The app's Setup page checks that
    one account owns the scanner job, the Service, and the database credential.
-3. **A name for the results schema**: a new schema, used only for this tool,
-   with letters, numbers, and underscores only (for example
-   `python_migration_results`). The tool refuses a schema that holds anything
-   else (any other table or view), so do not reuse an existing schema. You do
-   not need to create it. The web app
-   creates the schema and its five tables when you click **Set up results
-   storage** (see "Set up results storage and check the setup" below). A
-   database admin is needed only if the app says the database user cannot
-   create schemas; the app then shows the one statement for them to run.
-4. **A GitHub token is optional.** The normal setup has no GitHub token. Without one, the
-   scanner reads:
-   - inline code: Python script source, container commands, template code,
-     and inline workflow tasks. In a docker command (of a container script, a
-     template, or a workflow task), Python run with `python -c "..."` or from
-     a heredoc on `python` (for example `python - <<EOF`) is checked with the
-     Python rules too, as are the same forms in notebook shell lines and
-     Dockerfiles. Python piped in from another command, `bash -c` holding a
-     `python -c`, and a script run by name (`python run.py`) are not read
-     this way; a script file is read from its repository only when a token is
-     attached.
-   - notebook files
-   - the file set in Civis for each git-backed Python script and workflow,
-     through the Civis API. Civis reads the file from the repository, so the
-     scanner does not contact GitHub for it.
-   - the most recent run log of each script, and each Service's current
-     deployment log
+2. **Find the release tag.** Every install and update uses a release tag of
+   this repository, never `main`. On this repository's page on GitHub, click
+   **Releases** in the right column, then open the release marked **Latest**.
+   Its name, for example `v0.1.2`, is the release tag. In the steps below,
+   replace `<release tag>` with it. The install script puts the same tag on
+   both objects.
+3. **Choose a name for the results schema.** Use a new schema, used only for
+   this tool, with letters, numbers, and underscores only (for example
+   `python_migration_results`). Do not create it: the app creates the schema
+   and its five tables in
+   [Set up results storage](#set-up-results-storage-and-check-the-setup). Do
+   not reuse an existing schema. The tool refuses a schema that holds any
+   other table or view. The schema belongs to the database user behind the
+   Robot user's database credential, and other database users have no access
+   by default, apart from superusers, so admins read results through the app.
+   To query the tables directly, see
+   [Read access to the result tables](#read-access-to-the-result-tables).
+4. **Look up two values in Civis.** The results database's name, and the ID of
+   the Robot user's **database credential** for that database: open
+   **Admin**, then **Credentials**; the ID is the first column of the list.
+   This is the credential's ID, not the Robot user's own user ID.
+5. **Plan who gets access.** Share the scanner job, the Service, and the
+   Service's report with Civis admins only:
+   - Anyone who can open the app sees the names, owners, and links of every
+     object the scanning user can see, including private objects, and can
+     start a scan.
+   - Each scan saves the full report as a CSV run output on the scanner job,
+     so anyone who can read the job can download it.
 
-   Without a token, the scanner does not read:
-   - the rest of each repository, such as other modules, `requirements.txt`,
-     `pyproject.toml`, and `Dockerfile`
-   - any repository code for git-backed container scripts, Services, and dbt
-     scripts, or for custom scripts whose template runs a git-backed container
-     script (the template's docker command is checked, but not its
-     repository). These objects are marked "partial" (or "not scanned" when
-     nothing else of theirs could be read), with the reason that the scanner
-     job has no GitHub token.
-
-   An object whose code was not fully read is marked "partial" (for example,
-   when only its run log was read) or "not scanned", with the reason, so you
-   can review its code manually. Run logs show most civis-python v2
-   deprecation warnings, but they miss most Python 3.15 changes, because the
-   code still runs on the current image.
-
-   **If you add a token**, it adds the rest of each git-backed repository:
-   the other Python files in the object's folder and its dependency files, and
-   the repository code of git-backed container scripts, Services, and dbt
-   scripts, and of custom scripts whose template runs a git-backed container
-   script. Workflows are read through Civis either way. The token is only for
-   reading **your own** repositories that your Civis objects use. This tool's
-   own code is public and needs no token. If you add one:
-   - Create a **fine-grained** GitHub token with read-only **Contents**
-     permission and no other permissions, limited to only those repositories,
-     with an expiration date. GitHub gives every fine-grained token read
-     access to all public repositories, whatever repositories it is limited
-     to, so with a token attached the scan also downloads public repositories
-     that your Civis objects use, and those objects are scanned from GitHub.
-     The limit still decides which private repositories it can read.
-   - Store it in Civis as a **Custom Credential**. Put the token in the
-     password field; the user name can be anything, such as `github`.
-   - Create the credential while signed in as the Robot user, or share it
-     with the Robot user (on the credential's page, click the three dots at
-     the top right, then **Share**), so scans that run as the Robot user can
-     use it.
-   - Set the credential's ID as `GITHUB_CREDENTIAL` in the install script
-     (step 4 of [Install](#install)), instead of attaching the credential by
-     hand. The script checks that it is a Custom credential, attaches it to
-     the scanner job only, and gives the job more resources for the GitHub
-     cache. It never attaches it to the Service.
+   Civis shares a new job, a new Service, and a new report with the default
+   group of the user who creates them. Install steps 8 and 11 tell you to
+   remove that group.
+6. **No GitHub token is needed.** The normal setup has none. Without a token,
+   the scanner reads inline code, notebook files, the file Civis keeps for
+   each git-backed Python script and workflow, and recent run logs. A token
+   adds the rest of your own git-backed repositories, for objects whose code
+   lives in GitHub. To decide, see
+   [GitHub token (optional)](#github-token-optional).
+7. **Settings you can leave as they are.** By default a scan checks scripts
+   that ran or changed in the last 400 days (`LOOKBACK_DAYS`), and every scan
+   is kept (`RETENTION_DAYS`). See
+   [What the install script sets](#what-the-install-script-sets). To delete
+   runs by hand, use the SQL in
+   [SECURITY.md](SECURITY.md#keeping-and-deleting-results). In the app,
+   **Download CSV** saves the full report to the viewer's computer, outside
+   Civis. Decide whether your admins should use it.
 
 ### Install
 
 1. Sign in to Civis as the Robot user. The install script makes the user who
    runs it the owner of the scanner job and the Service, and an update
    changes only objects that user owns.
-2. From the **Code** menu, under **Scripts**, click **Python**.
-3. Open the install script at your release tag:
+2. From the **Code** menu, under **Scripts**, click **Python**. This creates a
+   new Python script in Civis to hold the install script.
+3. In GitHub, open the install script at your release tag:
    `https://github.com/ExpeditionData/python-migration-scanner-for-civis-by-ed/blob/<release tag>/install/civis_install.py`.
-   Copy the whole file and paste it as the Python script's code. Read the
-   comment at its top: it says what the script does and what it cannot do.
-   Always use the copy from the tag you install.
+   To click there instead, open this repository on GitHub, click the branch
+   menu (it shows `main`), click **Tags**, click your release tag, then open
+   the `install` folder and `civis_install.py`. Click **Raw**, select all
+   lines, and copy them. Paste all of them into the Civis Python script's code.
+   Read the comment at its top: it says what the script does and what it
+   cannot do. Always use the copy from the tag you install.
 4. Set the values at the top of the script, above the line "Do not change
    anything below this line":
 
@@ -221,7 +167,7 @@ You need:
    | `MODE` | `"check"` |
    | `TAG` | `"<release tag>"`, the tag the file came from |
    | `RESULTS_DATABASE` | The results database's name in quotes, or its ID |
-   | `RESULTS_CREDENTIAL` | The ID of the Robot user's database credential for that database (open **Admin**, then **Credentials**: the ID is the first column of the list) |
+   | `RESULTS_CREDENTIAL` | The ID of the Robot user's database credential for that database (open **Admin**, then **Credentials**: the ID is the first column of the list). Not the Robot user's own ID. |
    | `RESULTS_SCHEMA` | The results schema name you chose, in quotes |
    | `GITHUB_CREDENTIAL` | `None` (no token, the normal setup), or your Custom credential's ID |
    | `LOOKBACK_DAYS` | `None` (400 days), or a whole number from 1 to 3650 |
@@ -229,51 +175,244 @@ You need:
 
    Leave `JOB_ID`, `SERVICE_ID`, and `INSTALL_SERVICE_ONLY` as they are.
 5. Run the script with `MODE` `"check"`. It reads the values and your Civis,
-   and changes nothing. Every `CHECK` line should say `pass`, the `PLAN`
-   lines say what install will create, and the last line says "Nothing
-   changed." If a `CHECK` line says `fail`, fix the value it names and run
-   it again.
-6. Set `MODE` to `"install"` and run the script again. It creates the scanner
-   job, then the Service, reads both back, and prints one `RESULT` line per
-   setting. Every `RESULT` line should say `pass`. If a step fails, the
-   `RECOVER` lines say what was created and what to do.
-7. Note the two IDs on the line that starts with `KEEP IN CIVIS:`. You need
-   them for every update. They stay in this script's run log in Civis, and
-   each object's ID is also the number at the end of its page's address. Do
-   not send them to anyone who supports your setup.
-8. Share both objects with Civis admins only. Civis shares a new job and a
-   new Service with the default group of the user who creates them, so on
-   each object's page, click the three dots at the top right, then **Share**,
-   and remove that group and everyone else who is not a Civis admin. Adding Civis
-   admins is optional. The Setup page's sharing line (step 4 of
-   [Set up results storage and check the setup](#set-up-results-storage-and-check-the-setup))
-   shows who has access. Do not schedule the scanner job.
-9. On the Service's page, click **Start Deployment** and wait for the app to
-   show in Civis's preview pane on that page (the "PREVIEW" label above the
-   app is Civis's). The Service is On Demand: it sleeps when no one uses it
-   and takes about a minute to wake when someone opens it.
-10. Check the frame rule. With the browser's developer console open, reload
-    the Service's page in Civis. The app shows in the preview pane, and the
-    console has no Content Security Policy errors from the app. If the pane is
-    blank and the console names a `frame-ancestors` error with another parent
-    address, add that address to the Service's `CIVIS_FRAME_ANCESTORS`
-    environment variable and click **Update Deployment**. To troubleshoot
-    further, set `CIVIS_FRAME_ANCESTORS_REPORT_ONLY` to `true` and click
-    **Update Deployment**: the browser then reports a wrong rule as a console
-    warning (Chrome, Edge, or Firefox; Safari ignores it) and shows the app.
-    Set it back to `false` (or remove it) and click **Update Deployment** once
-    the app shows, because while it is `true` other websites could embed the
-    app. Changing the Service's variables on its page is fine: in a live
-    test, its **Repository** field showed this repository's address. Only the
-    scanner job's page must not be saved.
-11. Optional: open the app through a report instead of the preview pane, so
-    live progress keeps updating. See [Open the app through a
-    report](#open-the-app-through-a-report).
+   and changes nothing. Wait until the run finishes (Civis shows it as
+   succeeded or failed). Then click **History** and open the newest entry: the
+   script's output shows there. Civis can take 1 to 2 minutes to show it.
+   Every `CHECK` line should say `pass`, the `PLAN` lines say what install
+   will create, and the last line says "Nothing changed." If a `CHECK` line
+   says `fail`, fix the value it names and run it again.
+6. Set `MODE` to `"install"` and run the script again. Its output shows in the
+   same place. It creates the scanner job, then the Service, reads both back,
+   and prints one `RESULT` line per setting. Every `RESULT` line should say
+   `pass`. If a step fails, the `RECOVER` lines say what was created and what
+   to do.
+7. Find the line that starts with `KEEP IN CIVIS:`. It has the IDs of the
+   scanner job and the Service, which you need for every update. You do not
+   need to copy them anywhere: they stay in this script's run log in Civis,
+   and each object's ID is also the number at the end of its page's address.
+   Leave them out of messages to anyone outside your organization who helps
+   with your setup.
+8. Share both objects with Civis admins only. Open the scanner job (**Code**,
+   then **Scripts**) and the Service (**Publish**, then **View All**). On each
+   object's page, click the three dots at the top right, then **Share**.
+   Remove the default group and everyone else who is not a Civis admin, then
+   click **Save**. Adding Civis admins is optional. Check both objects: in a
+   live test, the scanner job still had the default group after the install.
+   Later, the Setup page's sharing line (line 6) shows who has access. Do not
+   schedule the scanner job.
+9. Open the Service's page: click **Publish** on the top toolbar, then **View
+   All**, then **Python Migration Scanner: web app**. (Civis's search opens
+   the app itself, which says "Unavailable" while the Service is not running.)
+   Click **Start Deployment** and wait for the app to show in Civis's preview
+   pane on that page (the "PREVIEW" label above the app is Civis's). The
+   Service is On Demand: it sleeps when no one uses it and takes about a
+   minute to wake when someone opens it.
+10. Only if the preview pane stays blank: check the frame rule. With the
+    browser's developer console open, reload the Service's page in Civis. If
+    the console names a `frame-ancestors` error with another parent address,
+    add that address to the Service's `CIVIS_FRAME_ANCESTORS` environment
+    variable and click **Update Deployment**. To troubleshoot further, set
+    `CIVIS_FRAME_ANCESTORS_REPORT_ONLY` to `true` and click **Update
+    Deployment**: the browser then reports a wrong rule as a console warning
+    (Chrome, Edge, or Firefox; Safari ignores it) and shows the app. Set it
+    back to `false` (or remove it) and click **Update Deployment** once the
+    app shows, because while it is `true` other websites could embed the app.
+    Changing the Service's variables on its page is fine; only the scanner
+    job's page must not be saved.
+11. Publish the app as a report, and share the report. Use the report every
+    time you open the app: in the preview pane, Civis's session expires after
+    about 5 to 6 minutes and live progress stops.
+    - On the Service's page, click **Publish**. Civis creates a report for
+      the Service and shares it with your default group.
+    - Right away, open the report, take it out of full-screen mode, click the
+      Sharing icon, remove the default group and everyone who is not a Civis
+      admin, and save. The report is shared separately from the Service.
+      Anyone who can open the report can use the app, including **Run scan**
+      and every finding, so share it exactly like the Service.
+    - Open the app with **View Report**.
 
 If the script stops after it created the scanner job but before the Service
 was finished, its `RECOVER` lines say so. To create only the Service, set
 `JOB_ID` to the scanner job's ID, set `INSTALL_SERVICE_ONLY` to `True`, and
 run `MODE` `"install"` again.
+
+### Set up results storage and check the setup
+
+1. Open the app through its report (**View Report**). The Overview page says
+   the results schema does not exist yet, and **Run scan** is off until it
+   does.
+2. Click **Set up results storage**. The app creates the schema named in the
+   scanner job's `RESULTS_SCHEMA` parameter and its five tables, with the
+   `RESULTS_DB` database and credential. It runs no `GRANT`, `DROP`, or
+   `ALTER` statements. This can take a while. Wait for the app's message
+   about the result before you click again or leave the page. Civis's own
+   schema lists may not show the new schema; search for its name to find it.
+3. If the app could not create the schema (most often because the database
+   user cannot create schemas), send the one statement it shows to a database
+   admin. It has the form
+   `CREATE SCHEMA <schema> AUTHORIZATION <database user>;`. After they run it,
+   click **Set up results storage** again to create the tables. If the schema
+   already existed and the app could not create the tables in it, the
+   statement is `ALTER SCHEMA <schema> OWNER TO <database user>;`, which makes
+   the `RESULTS_DB` database user the schema's owner, as described in
+   [Before you start](#before-you-start), step 3.
+4. Open the **Setup** page. It reads the scanner job, the Service, and the
+   results storage, changes nothing, and shows each check as pass, warning,
+   fail, or review, with the fix. Fix any line that is not a pass. The sharing
+   line is always "review": confirm that only Civis admins have access. The
+   frame rule line passes while the rule is enforced, and is a warning while
+   `CIVIS_FRAME_ANCESTORS_REPORT_ONLY` is `true`. Line 10 (latest scan) reads
+   the new scanner job's runs: if the results schema was used by an earlier
+   install, the Overview shows that install's last scan, while line 10 says
+   "No scan has run yet." until the new scanner job's first scan.
+5. If you need help, click **Support summary** on the Setup page, copy the
+   text, and send it to whoever supports your setup. It holds counts, fixed
+   labels, and error types only. Do not send the Setup page itself, which can
+   list user and group names, and do not send the install script's output.
+6. Archive the install script's Python script in Civis. For each update, you
+   paste a new copy from the new tag.
+
+### Run the first scan
+
+1. Open the app through its report. If nobody can open it, start the
+   deployment first (see
+   [Open the app through a report](#open-the-app-through-a-report)).
+2. On the Overview page, click **Run scan**. The button changes to "Scan
+   running" and stays off until the scan ends, so only one scan runs at a
+   time. You can also start a scan with **Run** on the scanner job's page
+   (see [Who the job runs as](#who-the-job-runs-as)).
+3. The Scan history page shows progress: Inventory, Code and log scan, and
+   Save results. You can close the app; the scan keeps running.
+
+   How long a scan takes depends on how many objects the scanning user can
+   see in Civis and on `LOOKBACK_DAYS`. Every scan lists every script, which
+   takes a few minutes on its own. It then checks each script that ran or
+   changed in the `LOOKBACK_DAYS` window, and every notebook, Service, and
+   workflow, so most of the time goes to the objects it checks. For example,
+   in a live test on December 16, 2026, a scan with the default
+   `LOOKBACK_DAYS` of 400 listed about 11,000 scripts, checked about 500
+   objects, and took 26 minutes with the default request budget. Your scan
+   can take more or less time. Other jobs that run as the same Civis user
+   share its request limit and can slow a scan. A full audit (`LOOKBACK_DAYS`
+   of 3650) checks nearly every script, so it can take several hours. Its
+   time has not been measured yet.
+4. When the scan finishes, review the Overview, Inventory, and Findings
+   pages, and work through the findings. The
+   [user guide](docs/USER_GUIDE.md) explains each page and the fix checklist.
+5. When you are done, click **Stop Deployment** on the Service's page to save
+   resources. A scan needs no running deployment.
+
+What the results mean is in the user guide:
+[Affected and Advisory](docs/USER_GUIDE.md#affected-and-advisory),
+[custom scripts and templates](docs/USER_GUIDE.md#custom-scripts-and-templates),
+[partial and not scanned objects](docs/USER_GUIDE.md#inventory), and
+[resuming a stopped scan](docs/USER_GUIDE.md#resuming-a-stopped-scan).
+
+### Open the app through a report
+
+1. Click **Publish** on the top toolbar, then **View All**, then **Python
+   Migration Scanner: web app**.
+2. If the Service is stopped, click **Start Deployment**. Nobody can open the
+   report while the deployment is stopped. Civis's help article "Civis Service
+   Deployment" says an On Demand Service sleeps after an hour with no views of
+   its page or report, and a view wakes it.
+3. Click **View Report**. Through the report, Civis renews the session, so
+   live progress keeps updating. In a live test, progress kept updating for 15
+   minutes with no reload, and app pages still loaded after that.
+4. When you are done, click **Stop Deployment** on the Service's page.
+
+The report is shared separately from the Service (Install, step 11). In a
+live test, the app showed in the report with the default
+`CIVIS_FRAME_ANCESTORS`. If the app is opened in the preview pane on the
+Service's page instead, see
+[If progress stops updating](docs/USER_GUIDE.md#if-progress-stops-updating).
+
+### Update to a new release
+
+An update changes only the fields listed in
+[What the install script sets](#what-the-install-script-sets), on the two
+objects whose IDs you give it. It keeps `RESULTS_DB` and `RESULTS_SCHEMA`
+exactly as they are. Do not change the tag on the scanner job's page.
+
+1. Read the release notes for the new tag. They say whether a setting, a
+   parameter, or an environment variable was added or changed.
+2. Sign in to Civis as the Robot user. Create a new Python script, as in
+   steps 2 and 3 of [Install](#install), and paste the install script from
+   the **new** tag.
+3. Set `MODE` to `"check"`, `TAG` to the new tag, and `JOB_ID` and
+   `SERVICE_ID` to the IDs from the `KEEP IN CIVIS:` line. Leave
+   `RESULTS_DATABASE`, `RESULTS_CREDENTIAL`, and `RESULTS_SCHEMA` as `None`.
+   `GITHUB_CREDENTIAL`, `LOOKBACK_DAYS`, and `RETENTION_DAYS` set to `None`
+   leave the job's values as they are; set one only to change it
+   (`"clear"` removes `GITHUB_CREDENTIAL` or `RETENTION_DAYS`).
+4. Run the script. Its output shows under **History**, in the newest entry
+   (see Install, step 5). Every `CHECK` line should say `pass`. The `CHECK
+   scanner_job` and `CHECK service` lines confirm that both objects are this
+   tool's and that you own them. The `PLAN` lines list the fields the update
+   will change, and the last line says "Nothing changed."
+5. Set `MODE` to `"update"` and run it again. Every `RESULT` line should say
+   `pass`, including `results_kept`. `run_id_removed` says `yes` if an earlier
+   release left a `RUN_ID` parameter, and `no_parameter` if not.
+   `other_fields_changed` lists any other field Civis changed, by name only.
+6. Open the Service's page (**Publish**, then **View All**) and click **Update
+   Deployment**, or **Start Deployment** if the Service is stopped.
+7. Open the app's **Setup** page and check that every line still passes. Line 7
+   compares the Service's tag with the scanner job's. It is "review" instead
+   of a pass if Civis added the deploying user's GitHub token to the Service
+   as `REPO_HTTP_TOKEN` (see
+   [What the install script sets](#what-the-install-script-sets)). While
+   another install of this tool in the organization uses the same repository
+   (for example an old install not yet removed), line 7's Service lookup
+   finds several matches: line 7 is "Review", says "2 Services use this
+   repository, so the app cannot tell which one it is." (with the number of
+   matches), and shows "Service lookup: several_matches (2 matches)" under
+   it. Check the Service by hand, or remove the old install (see
+   [Remove the tool](#remove-the-tool)).
+8. Archive the install script's Python script in Civis.
+9. Run a new scan. Earlier scans and checklist statuses are kept.
+10. Click **Stop Deployment** on the Service's page when you are done.
+
+To add or remove a GitHub token, or to change `LOOKBACK_DAYS` or
+`RETENTION_DAYS`, run the same steps with the tag you already have.
+
+**`RUN_ID` from an earlier release.** The scanner no longer uses a `RUN_ID`
+parameter. An update with the install script removes it and prints
+`run_id_removed: yes`. Until then, the scanner ignores it and logs
+`RUN_ID_IGNORED`, and line 4 on the Setup page shows "review".
+
+### Remove the tool
+
+1. On the Service's page, click **Stop Deployment**.
+2. Check the sharing of the scanner job and the Service (three dots, then
+   **Share**): Civis admins only. The CSV reports stay attached to the
+   archived job's runs.
+3. Archive the scanner job: click the file box (Archive) icon at the top right
+   of its page. To archive the Service, open the three-dot menu at the top
+   right of its page and choose **Archive**, the last item. The Service's
+   report goes away with it.
+4. Drop the five result tables, then the schema. Replace `results_schema`
+   with your schema's name:
+
+   ```sql
+   DROP TABLE results_schema.checklist_status;
+   DROP TABLE results_schema.coverage;
+   DROP TABLE results_schema.findings;
+   DROP TABLE results_schema.objects;
+   DROP TABLE results_schema.scan_runs;
+   DROP SCHEMA results_schema;
+   ```
+
+   Run them with the `RESULTS_DB` credential (its database user owns the
+   schema and the tables), or ask a database admin. `DROP SCHEMA` without
+   `CASCADE` stops with an error if anything else is in the schema, so
+   nothing outside this tool is dropped. If it stops, find out what else is
+   in the schema before you go on.
+5. If you made a GitHub token, delete the Custom Credential in Civis and revoke
+   the token in GitHub.
+6. Archive any copy of the install script's Python script that is still in
+   Civis.
+
+## Reference
 
 ### What the install script sets
 
@@ -380,72 +519,71 @@ the two descriptions, so set things up so both give the same answer:
   either way shows in the app the same way and resumes the same way, and it
   needs no running deployment. Do not schedule the job from its page: that has
   not been tested, and a save of the page can clear the repository (see the
-  warning near the top of "Install").
+  warning under "Setup").
 
-### Open the app through a report
+### GitHub token (optional)
 
-1. On the Service's page, click **Publish**. Civis creates a report for the
-   Service, shares the report with your default group, and starts the
-   deployment if it is stopped (seen in a live test on December 15, 2026).
-   Civis's help article "Civis Service Deployment" describes the report.
-2. Right away, open the report, take it out of full-screen mode, click the
-   Sharing icon, and remove the default group and everyone who is not a Civis
-   admin. The report is shared separately from the Service. Anyone who can
-   open the report can use the app, including **Run scan** and every finding,
-   so share it exactly like the Service.
-3. Open the app with **View Report**. Through the report, Civis renews the
-   session, so live progress keeps updating. In the live test, progress kept
-   updating for 15 minutes with no reload, and app pages still loaded after
-   that. In the preview pane on the Service's page, the session still expires
-   after about 5 to 6 minutes (see "If progress stops updating").
-4. Nobody can open the report while the deployment is stopped. Start it with
-   **Start Deployment** on the Service's page. Civis's article says an On
-   Demand Service sleeps after an hour with no views of its page or report,
-   and a view wakes it.
+The normal setup has no GitHub token. Without one, the scanner reads:
 
-In the live test, the app showed in the report with the default
-`CIVIS_FRAME_ANCESTORS`.
+- inline code: Python script source, container commands, template code,
+  and inline workflow tasks. In a docker command (of a container script, a
+  template, or a workflow task), Python run with `python -c "..."` or from
+  a heredoc on `python` (for example `python - <<EOF`) is checked with the
+  Python rules too, as are the same forms in notebook shell lines and
+  Dockerfiles. Python piped in from another command, `bash -c` holding a
+  `python -c`, and a script run by name (`python run.py`) are not read
+  this way; a script file is read from its repository only when a token is
+  attached.
+- notebook files
+- the file set in Civis for each git-backed Python script and workflow,
+  through the Civis API. Civis reads the file from the repository, so the
+  scanner does not contact GitHub for it.
+- the most recent run log of each script, and each Service's current
+  deployment log
 
-### Set up results storage and check the setup
+Without a token, the scanner does not read:
+- the rest of each repository, such as other modules, `requirements.txt`,
+  `pyproject.toml`, and `Dockerfile`
+- any repository code for git-backed container scripts, Services, and dbt
+  scripts, or for custom scripts whose template runs a git-backed container
+  script (the template's docker command is checked, but not its
+  repository). These objects are marked "partial" (or "not scanned" when
+  nothing else of theirs could be read), with the reason that the scanner
+  job has no GitHub token.
 
-1. Open the app: after **Start Deployment**, Civis shows it in the preview
-   pane on the Service's page. The Overview page says the
-   results schema does not exist yet, and **Run scan** is off until it does.
-2. Click **Set up results storage**. The app creates the schema named in the
-   scanner job's `RESULTS_SCHEMA` parameter and its five tables, with the
-   `RESULTS_DB` database and credential. It runs no `GRANT`, `DROP`, or
-   `ALTER` statements. This can take a while. Wait for the app's message
-   about the result before you click again or leave the page. Civis's own
-   schema lists may not show the new schema; search for its name to find it.
-3. If the app could not create the schema (most often because the database
-   user cannot create schemas), send the one statement it shows to a database
-   admin. It has the form
-   `CREATE SCHEMA <schema> AUTHORIZATION <database user>;`. After they run it,
-   click **Set up results storage** again to create the tables. If the schema
-   already existed and the app could not create the tables in it, the
-   statement is `ALTER SCHEMA <schema> OWNER TO <database user>;`, which makes
-   the `RESULTS_DB` database user the schema's owner, as described in
-   [Security and privacy](#security-and-privacy).
-4. Open the **Setup** page. It reads the scanner job, the Service, and the
-   results storage, changes nothing, and shows each check as pass, warning,
-   fail, or review, with the fix. Fix any line that is not a pass. The sharing
-   line is always "review": confirm that only Civis admins have access. The
-   frame rule line passes while the rule is enforced, and is a warning while
-   `CIVIS_FRAME_ANCESTORS_REPORT_ONLY` is `true`. Line 10 (latest scan) reads
-   the new scanner job's runs: if the results schema was used by an earlier
-   install, the Overview shows that install's last scan, while line 10 says
-   "No scan has run yet." until the new scanner job's first scan.
-5. If you need help, click **Support summary** on the Setup page, copy the
-   text, and send it to whoever supports your setup. It holds counts, fixed
-   labels, and error types only. It counts partly scanned and not scanned
-   objects by type and fixed reason (for example, no GitHub token), worked out
-   from each object's note; the notes themselves are not in it. Do not send
-   the Setup page itself, which can list user and group names, and do not
-   send the install script's output.
-6. Archive the install script's Python script in Civis. For each update, you
-   paste a new copy from the new tag.
+An object whose code was not fully read is marked "partial" (for example,
+when only its run log was read) or "not scanned", with the reason, so you
+can review its code manually. Run logs show most civis-python v2
+deprecation warnings, but they miss most Python 3.15 changes, because the
+code still runs on the current image.
 
-#### Read access to the result tables
+**If you add a token**, it adds the rest of each git-backed repository:
+the other Python files in the object's folder and its dependency files, and
+the repository code of git-backed container scripts, Services, and dbt
+scripts, and of custom scripts whose template runs a git-backed container
+script. Workflows are read through Civis either way. The token is only for
+reading **your own** repositories that your Civis objects use. This tool's
+own code is public and needs no token. If you add one:
+- Create a **fine-grained** GitHub token with read-only **Contents**
+  permission and no other permissions, limited to only those repositories,
+  with an expiration date. GitHub gives every fine-grained token read
+  access to all public repositories, whatever repositories it is limited
+  to, so with a token attached the scan also downloads public repositories
+  that your Civis objects use, and those objects are scanned from GitHub.
+  The limit still decides which private repositories it can read.
+- Store it in Civis as a **Custom Credential**. Put the token in the
+  password field; the user name can be anything, such as `github`.
+- Create the credential while signed in as the Robot user, or share it
+  with the Robot user (on the credential's page, click the three dots at
+  the top right, then **Share**), so scans that run as the Robot user can
+  use it.
+- Set the credential's ID as `GITHUB_CREDENTIAL` in the install script
+  (step 4 of [Install](#install)), instead of attaching the credential by
+  hand. The script checks that it is a Custom credential, attaches it to
+  the scanner job only, and gives the job more resources for the GitHub
+  cache. It never attaches it to the Service.
+
+### Read access to the result tables
 
 By default, only the schema's owner (the `RESULTS_DB` database user) and
 superusers can read the result tables. The schema's owner or a database admin
@@ -461,239 +599,6 @@ The first two statements cover the five tables the app creates at setup. The
 third covers tables a later release adds. Anyone with this access sees the
 same object names, owners, and locations the app shows, so give it only to
 people the app is shared with. The tool itself runs no `GRANT` statement.
-
-### Run the first scan
-
-1. Open the app through its report (see [Open the app through a
-   report](#open-the-app-through-a-report)), or in the preview pane on the
-   Service's page in Civis.
-2. On the Overview page, click **Run scan**. The button changes to "Scan
-   running" and stays off until the scan ends, so only one scan runs at a
-   time.
-3. The Scan history page shows progress: Inventory, Code and log scan, and
-   Save results. How long a scan takes depends mostly on how many scripts ran
-   or changed in the `LOOKBACK_DAYS` window, not on how many exist. Listing
-   every script takes a few minutes on its own. For example, in a test
-   organization with about 11,000 scripts, of which about 420 ran or changed
-   in the last year, a scan was estimated at about 20 minutes with the
-   default request budget. A full audit (`LOOKBACK_DAYS` of 3650) of an
-   organization that size can take several hours. You can close the app; the
-   scan keeps running. Scan history labels each scan by the Civis run ID of
-   the scanner run that started it (for example "Civis run 12345"), so the
-   label stays the same when older runs are deleted.
-4. When the scan finishes, review the Overview, Inventory, and Findings pages.
-   Change checklist statuses on the Findings page and click **Save changes**.
-   Each change is saved with your Civis user name and the time. Objects of
-   different types can share an ID in Civis (a script and a notebook, for
-   example), and two such objects with the same finding share one checklist
-   status; the Findings page says so on the row.
-5. To get the report, click **Download CSV** in the app. It saves the full
-   report to your computer (see [Security and privacy](#security-and-privacy)).
-
-**Custom scripts and templates.** A custom script runs its template's code: it
-has no code of its own and takes every change made to the template's backing
-script. So a fix in the backing script fixes every custom script made from
-that template. Inventory and Findings show each custom script's template ID
-and backing script ID (the backing script is linked when the scan also checked
-it), and both pages can be filtered by template ID. The Overview says how many
-templates, used by how many custom scripts, have findings. Civis also lists
-each custom script under its backing script's type; the scan counts it once,
-as a custom script. If the user the scan runs as cannot read a template's
-backing script (Civis answers HTTP 404), the scan checks each custom script's
-code preview instead. The code preview is the code the custom script runs,
-with its arguments filled in. If the template is public, Civis maintains its
-code and image, which are not available to customers, and Civis Support said
-in December 2026 that public templates do not use `datascience-python` or
-`civis-jupyter-python3`. These custom scripts are marked "partial" and
-Advisory, and the support summary counts them as `public_template`. If the
-template is not public, the image is set on the backing script, so these
-custom scripts are marked "partial" with default image and impact unknown; if
-your organization owns the backing script, share it with the Robot user and
-run a new scan.
-
-**If a list stops partway.** The scan first lists every object type from
-Civis. If Civis stops returning one type's list partway (for example with an
-HTTP 503), the scan keeps the rows it read, goes on with the other types, and
-still ends as succeeded. The Overview then shows a warning under "By object
-type" for that type, saying how many rows were read. Objects after that point
-were not found or scanned, so run a new scan to check them. If every list
-fails, the scan stops and Scan history shows it as failed.
-
-**Affected and Advisory.** A finding is "Affected in February" when its
-object runs on a Civis default image with a blank or `latest` tag. Every
-numbered tag, such as `9.2`, `9`, or `9.2.0`, is Advisory. In December 2026,
-Civis Support confirmed that an object created with no tag gets the newest
-tag available at that time and keeps it, and that existing objects saved on
-`9.1`, `9.2`, `5.1`, or `5.2` keep running their current image after
-February, with no change made by Civis. Civis's help article "Public Civis
-Docker Images" says each image release creates or updates three tags (major,
-minor, and patch), and the images' changelogs start a new major version for
-a backwards-incompatible change, such as a new Python version. So the tool
-expects the February images to be new major versions: `9` and `5` stay on
-their current images, and `latest` moves. Civis has not said which tags the
-February images will use. A blank tag counts as Affected because Docker
-reads a blank tag as `latest`. Civis has not said what an object saved with
-a blank tag runs after February. A Streamlit Service counts the same way.
-The Findings page's "How to read this page" explains impact, confidence, and
-status.
-
-**Resuming a stopped scan.** A scan can stop partway: it was canceled, it
-failed (for example on a Civis error), or it hit the 5-day limit for
-container scripts. Nobody needs to edit the scanner job to pick it up. Each
-time the scanner starts, it looks at the newest scan in the results tables
-and resumes it when all of these are true:
-
-- The newest scan did not finish (Scan history shows it as Canceled, Failed,
-  or Did not finish). An older stopped scan is never resumed.
-- Its last Civis run ended less than 24 hours ago.
-- It was resumed fewer than 2 times before.
-- The tool's version, and the scanner job's `LOOKBACK_DAYS` and `GITHUB`
-  settings, are the same as when it started.
-- It had not saved its results yet.
-- None of its Civis runs is still queued or running.
-
-Otherwise **Run scan** starts a new scan. A resumed scan keeps its run ID and
-its label (the Civis run that started it), skips the objects it already
-saved, and keeps the rows it already saved. It checks the same scripts as
-before, because its `LOOKBACK_DAYS` window is measured from its first start.
-The scanner saves its progress every 500 objects or every 10 minutes of the
-code scan, and logs a `CHECKPOINT` line each time. A scan stopped before its
-first save keeps its label and run ID when resumed, but scans every object
-again, so its `objects_scanned` equals `objects_total`.
-There is no button to start a new scan instead while a resume applies;
-waiting until the 24 hours pass does that.
-
-How to tell what happens:
-
-- **Before you click.** While **Run scan** would resume the stopped scan, the
-  Overview says so under **Run scan**, with the time (in your local time)
-  after which **Run scan** starts a new scan instead. The app cannot see
-  whether the scan already saved its results, so in rare cases the scanner
-  starts a new scan although the Overview showed the line.
-- **While it runs.** The progress card starts with "Resuming Civis run <ID>."
-- **Afterward.** Scan history shows the scan once, with "Resumed 1 time" (or
-  2 times) under its label. Near the top of the scanner's run log, one line
-  says what the scanner decided: `RESUME decision=resume ...`, or
-  `RESUME decision=new reason=<reason>` with a fixed reason such as
-  `too_old` or `settings_changed`.
-
-**`RUN_ID` from an earlier release.** The scanner no longer uses a `RUN_ID`
-parameter. An update with the install script removes it and prints
-`run_id_removed=yes`. Until then, the scanner ignores it and logs
-`RUN_ID_IGNORED`, and line 4 on the Setup page shows "review".
-
-**If progress stops updating.** This applies to the preview pane on the
-Service's page. Through the Service's report (see [Open the app through a
-report](#open-the-app-through-a-report)), live progress keeps updating. Live
-progress updates on its own for a few minutes after the Civis page loads. Then
-Civis's session for the page expires: Civis's proxy in front of the Service
-uses a cookie that lasts about 5 to 6 minutes from the whole-page load, and
-only a reload of the whole Civis page renews it. Clicks inside the app do not
-extend it (measured November 18, 2026). The app then stops updating and says
-so. To see the latest progress, reload the whole Civis page with the browser's
-reload button (F5 on Windows). Reloading only the app's frame does not help.
-After the reload, the app opens on the page you were on, if you were on it in
-the last 30 minutes. That includes the page you clicked when "Cookie expired."
-showed. If the browser does not let the app keep that note, the app opens on
-the Overview page. Civis's "Cookie expired." message on the Service's page
-means the same thing: once the cookie has expired, any click in the app shows
-"Cookie expired." in the frame until you reload the whole Civis page. Press F5
-before you change checklist statuses on the Findings page: a save after the
-cookie expires shows "Cookie expired." and the unsaved statuses are lost.
-
-### The CSV report
-
-To get the CSV report, click **Download CSV** in the app (on the Overview or
-Findings page, or beside a scan on the Scan history page).
-
-A scan that stopped before it finished may still have saved its report. Scan
-history shows its CSV link once Civis shows the run as ended. If the scan
-stopped before saving a report, the link opens a page that says so.
-
-The CSV report starts with two notice lines: line 1 is the disclaimer and line
-2 is the non-affiliation statement. The column names are on line 3. When you
-load the file with code, skip the first two lines, for example
-`pandas.read_csv(path, skiprows=2, encoding="utf-8-sig")`. The result tables
-in your schema are the machine-readable copy of the same results.
-
-If the scan fails, open the scanner job's run log. It is designed to contain
-only progress counts, object IDs, rule IDs, and error types. Read it before you
-share it with whoever supports your setup.
-
-### Update to a new release
-
-An update changes only the fields listed in
-[What the install script sets](#what-the-install-script-sets), on the two
-objects whose IDs you give it. It keeps `RESULTS_DB` and `RESULTS_SCHEMA`
-exactly as they are. Do not change the tag on the scanner job's page.
-
-1. Read the release notes for the new tag. They say whether a setting, a
-   parameter, or an environment variable was added or changed.
-2. Sign in to Civis as the Robot user. Create a new Python script, as in
-   steps 2 and 3 of [Install](#install), and paste the install script from
-   the **new** tag.
-3. Set `MODE` to `"check"`, `TAG` to the new tag, and `JOB_ID` and
-   `SERVICE_ID` to the IDs from the `KEEP IN CIVIS:` line. Leave
-   `RESULTS_DATABASE`, `RESULTS_CREDENTIAL`, and `RESULTS_SCHEMA` as `None`.
-   `GITHUB_CREDENTIAL`, `LOOKBACK_DAYS`, and `RETENTION_DAYS` set to `None`
-   leave the job's values as they are; set one only to change it
-   (`"clear"` removes `GITHUB_CREDENTIAL` or `RETENTION_DAYS`).
-4. Run the script. Every `CHECK` line should say `pass`. The `CHECK
-   scanner_job` and `CHECK service` lines confirm that both objects are this
-   tool's and that you own them. The `PLAN` lines list the fields the update
-   will change, and the last line says "Nothing changed."
-5. Set `MODE` to `"update"` and run it again. Every `RESULT` line should say
-   `pass`, including `results_kept`. `run_id_removed` says `yes` if an earlier
-   release left a `RUN_ID` parameter, and `no_parameter` if not.
-   `other_fields_changed` lists any other field Civis changed, by name only.
-6. On the Service's page, click **Update Deployment**, or **Start
-   Deployment** if the Service is stopped.
-7. Open the app's **Setup** page and check that every line still passes. Line 7
-   compares the Service's tag with the scanner job's. It is "review" instead
-   of a pass if Civis added the deploying user's GitHub token to the Service
-   as `REPO_HTTP_TOKEN` (see
-   [What the install script sets](#what-the-install-script-sets)). While
-   another install of this tool in the organization uses the same repository
-   (for example an old install not yet removed), line 7's Service lookup
-   finds several matches: line 7 is "Review", says "2 Services use this
-   repository, so the app cannot tell which one it is." (with the number of
-   matches), and shows "Service lookup: several_matches (2 matches)" under
-   it. Check the Service by hand, or remove the old install (see
-   [Remove the tool](#remove-the-tool)).
-8. Archive the install script's Python script in Civis.
-9. Run a new scan. Earlier scans and checklist statuses are kept.
-
-To add or remove a GitHub token, or to change `LOOKBACK_DAYS` or
-`RETENTION_DAYS`, run the same steps with the tag you already have.
-
-### Remove the tool
-
-1. Archive the scanner job: click the file box (Archive) icon at the top right
-   of its page. To archive the Service, open the three-dot menu at the top
-   right of its page and choose **Archive**, the last item.
-2. The CSV reports stay attached to the archived job's runs. Keep the archived
-   job shared with Civis admins only.
-3. Drop the five result tables, then the schema. Replace `results_schema`
-   with your schema's name:
-
-   ```sql
-   DROP TABLE results_schema.checklist_status;
-   DROP TABLE results_schema.coverage;
-   DROP TABLE results_schema.findings;
-   DROP TABLE results_schema.objects;
-   DROP TABLE results_schema.scan_runs;
-   DROP SCHEMA results_schema;
-   ```
-
-   Run them with the `RESULTS_DB` credential (its database user owns the
-   schema and the tables), or ask a database admin. `DROP SCHEMA` without
-   `CASCADE` stops with an error if anything else is in the schema, so
-   nothing outside this tool is dropped. If it stops, find out what else is
-   in the schema before you go on.
-4. If you made a GitHub token, delete the Custom Credential in Civis and revoke
-   the token in GitHub.
-5. Archive any copy of the install script's Python script that is still in
-   Civis.
 
 ## Pinned Docker images
 

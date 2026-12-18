@@ -898,7 +898,7 @@ Run the full suite on both Python versions before every commit:
   blank tag does), the synthetic objects on numbered tags (Advisory, and
   dbt script 233 not Python), the preview, a dry run's
   `PY315-PINNED-PACKAGE-INSTALL` objects (106, 231, 306, and 501), and
-  README "Affected and Advisory".
+  docs/USER_GUIDE.md "Affected and Advisory".
 - The public-template tests (docs/PLAN.md 17.20) are in
   `tests/test_inventory.py` (synthetic public template 37, whose backing
   script 998 is missing, and custom script 312 on it; a readable backing
@@ -967,6 +967,10 @@ Run the `/healthz` line after 35 seconds and again after 125 seconds. Expected:
 
 ## Keeping docs current
 
-Update this file, `README.md`, and any other docs in the repo as the project
-changes. When architecture, setup, or testing steps change, update the matching
-section above in the same commit.
+Update this file, `README.md` (the admin guide), `docs/USER_GUIDE.md` (using
+the app), and any other docs in the repo as the project changes. When
+architecture, setup, or testing steps change, update the matching section
+above in the same commit. Release notes cite README sections by name ("Setup",
+"Update to a new release", "Run the first scan", "Pinned Docker images", "Who
+the job runs as", and "Open the app through a report"), so keep those
+headings.
