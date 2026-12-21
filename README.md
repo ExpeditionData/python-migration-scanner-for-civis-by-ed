@@ -100,7 +100,7 @@ object does not save its page.
 2. **Find the release tag.** Every install and update uses a release tag of
    this repository, never `main`. On this repository's page on GitHub, click
    **Releases** in the right column, then open the release marked **Latest**.
-   Its name, for example `v0.1.2`, is the release tag. In the steps below,
+   Its name, for example `v0.1.3`, is the release tag. In the steps below,
    replace `<release tag>` with it. The install script puts the same tag on
    both objects.
 3. **Choose a name for the results schema.** Use a new schema, used only for

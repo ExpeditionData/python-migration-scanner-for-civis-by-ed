@@ -87,11 +87,12 @@ be made public at any time.
   to `v0.1.0-rc13` (scanner image 9.2.0) for the last scan with the token
   and the support summary. After the retest, the install was kept for real
   use; it moved to `v0.1.0-rc14`, then to `v0.1.0`, `v0.1.1-rc1`, `v0.1.1`,
-  `v0.1.2-rc1`, and `v0.1.2`. `v0.1.0` is the first release, `v0.1.1` the
-  second, and `v0.1.2` the third; each has a GitHub Release. Every later release gets a tag and a
-  GitHub Release whose notes say whether a setting, a parameter, or an
-  environment variable was added or changed (README "Update to a new release",
-  step 1). Create a tag or a GitHub Release only when Rob's prompt says to.
+  `v0.1.2-rc1`, `v0.1.2`, and `v0.1.3-rc1`. `v0.1.0` is the first release,
+  `v0.1.1` the second, `v0.1.2` the third, and `v0.1.3` the fourth; each has a
+  GitHub Release. Every later release gets a tag and a GitHub Release whose
+  notes say whether a setting, a parameter, or an environment variable was
+  added or changed (README "Update to a new release", step 1). Create a tag or
+  a GitHub Release only when Rob's prompt says to.
 - Commit after each completed step, with a clear message that says what changed
   and why.
 - Before every commit, review the staged files (`git diff --cached --name-only`
@@ -296,8 +297,9 @@ The approved design is in [docs/PLAN.md](docs/PLAN.md) (approved October 9,
   task's image tag (YAML reads `9.2` or `9` as a number) no longer stops the
   scan, and any error while reading one workflow's definition marks only that
   workflow not scanned; and Python's parser warnings about scanned code no
-  longer reach the run log. `__version__` is 0.1.3; its first build is
-  `v0.1.3-rc1`.
+  longer reach the run log. `__version__` is 0.1.3; its first build,
+  `v0.1.3-rc1`, passed its live update and scan on the kept install, and
+  `v0.1.3` releases the same code (docs/PLAN.md 17.21.6).
 - **App flow.** `app/__init__.create_app` -> `app/services.py` (Civis or local
   data layer, job settings cache) -> `app/pages.py` routes -> `app/views.py`
   (pure shaping) -> `app/templates/`. **Objects by type and ID (docs/PLAN.md
